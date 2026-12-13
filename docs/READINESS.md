@@ -114,10 +114,15 @@ stay buffered for the next flush. Nothing in the request path retries.
   is `409 NAMESPACE_EXISTS` and a repeated publish creates another release.
 - `PUT .../locales/:locale` and `PUT .../keys/:key` are idempotent; a repeat that changes nothing
   leaves the draft version untouched (`unpublishedChanges` stays false).
-- `POST .../import` is idempotent in result: a repeat reports everything `unchanged`.
+- `POST .../import` is idempotent in result: a repeat reports everything `unchanged` (a `replace`
+  repeat removes nothing more). `?dryRun=true` never changes anything.
+- `PATCH .../reviews/:id` is idempotent (sets the assignee).
+- `POST .../keys/:key/comments` is not: each call adds a comment.
+- `POST .../keys/:key/mt` calls the hook every time; a repeat without `overwrite` is
+  `409 TRANSLATION_EXISTS` before any call, with `overwrite` it replaces the value again.
 - `POST .../publish` and `POST .../rollback` are not: each call creates a new release.
 - `DELETE` routes return 404 on repeat.
-- Reads (bundles, export, lists, stats) are naturally idempotent.
+- Reads (bundles, export, lists, history, comments, reviews, diff, translation memory, stats) are naturally idempotent.
 
 ## Backup
 State: the SQLite file at `DB_PATH` plus its `-wal`/`-shm` sidecars while running. Online copy:

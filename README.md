@@ -152,11 +152,13 @@ src/
   config.js              environment parsing and validation
   db.js                  schema migrations
   domain/
-    content-service.js   draft rules, publish/rollback, bundles, import/export, stats
+    content-service.js   draft rules, history, comments, review, publish/rollback/diff, bundles, import/export, MT, TM, stats
     rules.js             Locales (canonical tags, chains), Placeholders, KeyPaths (flatten/nest)
+    trigrams.js          Trigrams (normalisation, Dice) for the translation memory
     errors.js            ContentError codes and statuses
-  store/                 ContentStore (draft), ReleaseStore (releases)
-  http/                  ContentApi routes, ApiKeyAuth, Schemas, Views
+  store/                 ContentStore (draft, history, comments), MemoryStore (trigram index), ReleaseStore (releases)
+  net/mt-client.js       MtClient: the optional machine translation hook
+  http/                  ContentApi routes, ApiKeyAuth, Schemas, Views, Cursors
 test/                    node:test suites
 examples/                feature walkthroughs
 docs/READINESS.md        operational contract
@@ -166,6 +168,8 @@ docs/READINESS.md        operational contract
 
 - Formatting messages on the server: bundles carry ICU source strings, clients format them. The parser checks structure and plural categories, not number or date skeletons inside a style (`{n, number, ::currency/EUR}` is accepted as written).
 - Rich content (HTML, Markdown, media). Values are plain strings.
+- Machine translation engines: the service calls one hook (`MT_URL`) with a fixed contract; adapting a vendor API is the hook's job. Bulk machine translation of a whole locale is not offered (one key per call).
+- Restoring a value from history in one call: history is read-only, write the old text again.
 - Automatic locale truncation: `de-CH` does not fall back to `de` unless `de-CH` is configured with `fallback: "de"`.
 - Key rotation without restart (edit `CONTENT_API_KEYS` and restart; keys can be limited to namespaces).
 - Fetching or validating comment screenshots: `mediaId` is an opaque atc-media id, resolved by the client.

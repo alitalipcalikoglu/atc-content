@@ -1,12 +1,15 @@
 # API keys and roles
 
-`CONTENT_API_KEYS=id:secret[:role]`, comma separated. Secrets are at least 32 characters and unique (`openssl rand -hex 32`). The id becomes the actor in `createdBy`, `updatedBy` and audit events.
+`CONTENT_API_KEYS=id:secret[:role[:ns+ns]]`, comma separated. Secrets are at least 32 characters and unique (`openssl rand -hex 32`). The id becomes the actor in `createdBy`, `updatedBy` and audit events.
 
 | Role | Can |
 |---|---|
 | `read` | bundles, export, list and get namespaces/keys/releases, stats, metrics |
 | `write` | create/change/delete namespaces, locales and keys, import, publish, rollback |
-| `readwrite` (default) | both |
+| `readwrite` (default) | both; approves values (with the default `REVIEWER_ROLE=readwrite`) |
+| `admin` | everything `readwrite` does, plus deleting anyone's comment |
+
+Approving values needs at least `REVIEWER_ROLE` (default `readwrite`, order `read` < `write` < `readwrite` < `admin`): a `write` key can edit and reject but not approve. Deleting a comment needs to be its author or an `admin` key.
 
 ## Scenario: the usual set
 
