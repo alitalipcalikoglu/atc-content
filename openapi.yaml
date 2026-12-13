@@ -142,11 +142,15 @@ paths:
   /v1/namespaces:
     get:
       operationId: atc-content.namespaces.list
-      summary: List namespaces with counts (not paginated; every namespace, bounded by MAX_NAMESPACES)
+      summary: List namespaces with counts, one page ordered by name
+      description: A namespace-scoped key only sees (and pages through) the namespaces it may reach.
       tags: [namespaces]
+      parameters:
+        - { name: limit, in: query, schema: { type: string, pattern: "^([1-9]|[1-9][0-9]|[1-4][0-9][0-9]|500)$" }, description: Default 200, max 500. }
+        - { name: cursor, in: query, schema: { $ref: "#/components/schemas/NamespaceName" }, description: "`nextCursor` from the previous page." }
       responses:
         "200":
-          description: Every namespace, ordered by name.
+          description: One page ordered by name.
           content:
             application/json:
               schema:
@@ -154,7 +158,8 @@ paths:
                 required: [items, nextCursor]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/Namespace" } }
-                  nextCursor: { type: "null", description: Always null; the list is complete. }
+                  nextCursor: { type: [string, "null"], description: Pass as `cursor` for the next page; null on the last page. }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/RateLimited" }
@@ -231,8 +236,10 @@ paths:
       operationId: atc-content.namespaces.update
       summary: Change description or default locale
       description: >
-        `defaultLocale` must already be configured; it loses its own fallback. Values are checked
-        against the new default at the next publish.
+        `defaultLocale` must already be configured; it loses its own fallback. Switching the default
+        re-checks every value against it at once: `mismatched` lists (first 100, `mismatchedCount` is
+        the total) the values whose placeholders differ from the new default or whose key has no value
+        in it. They block the next publish until fixed.
       tags: [namespaces]
       requestBody:
         required: true
@@ -252,9 +259,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [namespace]
+                required: [namespace, mismatched, mismatchedCount]
                 properties:
                   namespace: { $ref: "#/components/schemas/Namespace" }
+                  mismatched:
+                    type: array
+                    items: { type: object, properties: { key: { type: string }, locale: { type: string }, reason: { type: string } } }
+                  mismatchedCount: { type: integer }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -931,7 +942,7 @@ components:
       properties:
         number: { type: integer }
         note: { type: string }
-        rollbackOf: { type: [integer, "null"] }
+        rollbackOf: { type: [integer, "null"], description: "Release whose content a rollback republished. Historical: it may name a release pruned since (`404`)." }
         keys: { type: integer }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }

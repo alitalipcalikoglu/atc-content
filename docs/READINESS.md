@@ -70,7 +70,7 @@ exits immediately.
 
 ## Timeouts
 - Audit outbound call: 5 s per attempt (service-core default).
-- Shutdown force-exit: 30 s. PM2 `listen_timeout`: 10 s.
+- Shutdown force-exit: derived, `Config.forceExitMs` (20 s by default, see Graceful shutdown). PM2 `listen_timeout`: 10 s.
 - No synchronous outbound call in the request path.
 
 ## Retry policy
@@ -144,4 +144,4 @@ consistent snapshot. No distributed coordination exists.
 - **Killed without shutdown**: buffered audit events are lost; the database stays consistent (WAL).
 - **Source text changed**: values in other locales whose placeholders no longer match block
   `publish` (`409 UNPUBLISHABLE` with the list) until fixed; bundles keep serving the last release.
-- **Release pruned**: rollback to a release older than `RELEASE_RETENTION` returns 404.
+- **Release pruned**: rollback to (or a diff with) a release older than `RELEASE_RETENTION` returns 404. A rollback release keeps its own content copy, so pruning the release it names in `rollbackOf` does not affect it.

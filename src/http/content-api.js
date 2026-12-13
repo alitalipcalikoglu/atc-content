@@ -24,6 +24,8 @@ import { AuditMetrics } from '../audit-metrics.js';
 export class ContentApi {
   static READY_CACHE_MS = 10_000;
   static BUNDLE_CACHE_CONTROL = 'public, max-age=60';
+  /** Default page size of `GET /v1/namespaces` (max 500). */
+  static NAMESPACES_PAGE = 200;
 
   /**
    * @param {object} deps
@@ -108,7 +110,13 @@ export class ContentApi {
     const keyTarget = (/** @type {FastifyRequest} */ r) => ({ type: 'key', id: `${p(r).ns}/${p(r).key}` });
 
     // ---- namespaces
-    api.get('/namespaces', read, async (request) => ({ items: this.content.namespaces().filter((n) => !request.apiKey?.scopes || request.apiKey.scopes.includes(n.name)).map((n) => Views.namespace(n, s.summary(n))), nextCursor: null }));
+    api.get('/namespaces', { ...read, schema: { querystring: Schemas.namespacesQuery } }, async (request) => {
+      const q = /** @type {{ limit?: string, cursor?: string }} */ (request.query);
+      const limit = q.limit ? Number(q.limit) : ContentApi.NAMESPACES_PAGE;
+      const rows = this.content.namespacesPage({ after: q.cursor, limit: limit + 1, only: request.apiKey?.scopes ?? null });
+      const page = rows.slice(0, limit);
+      return { items: page.map((n) => Views.namespace(n, s.summary(n))), nextCursor: rows.length > limit ? page.at(-1)?.name ?? null : null };
+    });
 
     api.post('/namespaces', { config: { idempotent: true, audit: AuditClient.route('atc-content.namespace.create', (_r, b) => ({ type: 'namespace', id: b.namespace.name }), (_r, b) => ({ defaultLocale: b.namespace.defaultLocale, locales: b.namespace.locales.map((/** @type {any} */ l) => l.locale) })) }, ...write, schema: { body: Schemas.createNamespace } }, async (request, reply) => {
       const row = s.createNamespace(/** @type {any} */ (request.body), actor(request));
@@ -119,8 +127,8 @@ export class ContentApi {
     api.get('/namespaces/:ns', { ...read, schema: { params: Schemas.nsParams } }, async (request) => ({ namespace: nsView(p(request).ns) }));
 
     api.patch('/namespaces/:ns', { config: { audit: AuditClient.route('atc-content.namespace.update', nsTarget, (r) => ({ patch: r.body })) }, ...write, schema: { params: Schemas.nsParams, body: Schemas.patchNamespace } }, async (request) => {
-      s.updateNamespace(p(request).ns, /** @type {any} */ (request.body), actor(request));
-      return { namespace: nsView(p(request).ns) };
+      const { mismatched, mismatchedCount } = s.updateNamespace(p(request).ns, /** @type {any} */ (request.body), actor(request));
+      return { namespace: nsView(p(request).ns), mismatched, mismatchedCount };
     });
 
     api.delete('/namespaces/:ns', { config: { audit: AuditClient.route('atc-content.namespace.delete', nsTarget) }, ...write, schema: { params: Schemas.nsParams } }, async (request, reply) => {

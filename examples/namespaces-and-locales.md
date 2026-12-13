@@ -52,7 +52,20 @@ Locale tags are BCP 47 `language[-Script][-REGION]` (`en`, `pt-BR`, `zh-Hant-TW`
 ccurl -X PATCH $CONTENT/v1/namespaces/web -d '{"defaultLocale":"tr"}'
 ```
 
-The new default must already be a locale of the namespace and loses its own fallback. Values are checked against the new default at the next publish, so keys without a `tr` value then block publishing until filled; the response's `mismatched` count (values out of step with the new default plus keys without a default value) shows at once how much that is.
+The new default must already be a locale of the namespace and loses its own fallback. Every value is re-checked against the new default straight away, and the answer lists what would block the next publish:
+
+```json
+{ "namespace": { "name": "web", "defaultLocale": "tr", "mismatched": 2, "…": "…" },
+  "mismatched": [ { "key": "promo.banner", "locale": "en", "reason": "no tr value" },
+                  { "key": "cart.items", "locale": "en", "reason": "placeholders differ from the default locale" } ],
+  "mismatchedCount": 2 }
+```
+
+`mismatched` holds the first 100 entries, `mismatchedCount` the total. Fill or fix them before publishing.
+
+## Listing namespaces
+
+`GET /v1/namespaces` pages by name: `?limit=50` (default 200, max 500), then `?cursor=<nextCursor>` until `nextCursor` is `null`. A key scoped to `web+shop` only ever sees those two.
 
 ## Pitfalls
 

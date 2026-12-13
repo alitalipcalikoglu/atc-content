@@ -74,6 +74,22 @@ export class ContentStore {
     return /** @type {NamespaceRow[]} */ (this.stmt.allNs.all());
   }
 
+  /**
+   * One page of namespaces ordered by name, optionally limited to the names a scoped key may reach.
+   * @param {{ after?: string, limit: number, only: string[]|null }} q
+   * @returns {NamespaceRow[]}
+   */
+  namespacesPage({ after, limit, only }) {
+    if (only && only.length === 0) return [];
+    const where = ['1 = 1'];
+    /** @type {(string|number)[]} */
+    const args = [];
+    if (after) { where.push('name > ?'); args.push(after); }
+    if (only) { where.push(`name IN (${only.map(() => '?').join(', ')})`); args.push(...only); }
+    args.push(limit);
+    return /** @type {NamespaceRow[]} */ (this.db.prepare(`SELECT ${ContentStore.NS} FROM namespaces WHERE ${where.join(' AND ')} ORDER BY name LIMIT ?`).all(...args));
+  }
+
   /** @param {string} name @param {{ defaultLocale: string, description: string }} v @param {number} now */
   updateNamespace(name, { defaultLocale, description }, now) {
     this.stmt.updateNs.run(defaultLocale, description, now, name);

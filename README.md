@@ -42,7 +42,7 @@ npm run typecheck
 - **Messages**: ICU MessageFormat. Simple `{name}` (letters, digits, `_`), formatted `{n, number}`, `{d, date, short}`, and complex `{count, plural, one {# item} other {# items}}`, `{rank, selectordinal, …}`, `{gender, select, female {…} other {…}}` with nested messages. Values are stored and served as written; clients format them with their ICU library. The service parses them: a complex argument needs `other`, plural and ordinal categories must exist in the value's locale (CLDR: `few` is valid in `pl`, not in `en`), braces must balance (`400 INVALID_MESSAGE`). A `{` that does not start an argument (`{ x`, `{1}`) and `'{quoted}'` text stay literal.
 - **Placeholders**: the argument names of a message, nested ones included. A value in any locale other than the default must use exactly the default value's placeholder set (`PLACEHOLDER_MISMATCH`) and needs a default value (`DEFAULT_REQUIRED`). Changing the default's placeholders is allowed; drifted values are reported and block publishing until fixed.
 - **Review**: every value is `pending`, `approved` or `rejected`. `POST /v1/namespaces/:ns/review` approves or rejects values; whoever wrote a value cannot review it (actors are compared, so console admins named in `X-Actor` count as people), and any later change puts it back to `pending`. With `PUBLISH_REQUIRES_REVIEW=true` only a draft whose every value is approved can be published; otherwise review is informational.
-- **Draft and releases**: every edit changes the draft. `publish` snapshots the whole namespace as release N+1 (immutable). `rollback` publishes an earlier release's content as a new release (optionally replacing the draft too; restored values come back `approved`, since they had been published, with the release noted in the review). The newest `RELEASE_RETENTION` releases are kept.
+- **Draft and releases**: every edit changes the draft. `publish` snapshots the whole namespace as release N+1 (immutable). `rollback` publishes an earlier release's content as a new release (optionally replacing the draft too; restored values come back `approved`, since they had been published, with the release noted in the review). The newest `RELEASE_RETENTION` releases are kept. A rollback release holds its own copy of the content, so it keeps working after the release it rolled back to is pruned; its `rollbackOf` then names a number that answers `404 RELEASE_NOT_FOUND`.
 - **Bundle**: the latest release for one locale, each key resolved along the locale's chain, as a flat `{ key: string }` map.
 
 ## API
@@ -53,9 +53,9 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 |---|---|---|---|
 | GET | `/health`, `/ready`, `/v1/info` | none | Liveness, readiness (DB ping, cached 10 s), identity and capabilities |
 | GET | `/metrics` | read | Prometheus text |
-| GET | `/v1/namespaces` | read | Namespaces with locales, chains and counts |
+| GET | `/v1/namespaces` | read | Namespaces with locales, chains and counts; `limit`, `cursor` |
 | POST | `/v1/namespaces` | write | Create with default locale and optional locales |
-| GET / PATCH / DELETE | `/v1/namespaces/:ns` | read / write / write | One namespace; change description or default locale; delete with every release |
+| GET / PATCH / DELETE | `/v1/namespaces/:ns` | read / write / write | One namespace; change description or default locale (the answer lists the values the new default leaves unpublishable in `mismatched`); delete with every release |
 | PUT / DELETE | `/v1/namespaces/:ns/locales/:locale` | write | Add a locale or set its fallback; remove it |
 | GET | `/v1/namespaces/:ns/keys` | read | Keys with values and review state; `q`, `missing=<locale>`, `review=pending\|approved\|rejected` (with `reviewLocale`), `limit`, `cursor` |
 | GET / PUT / DELETE | `/v1/namespaces/:ns/keys/:key` | read / write / write | One key; create or merge values (`null` removes); delete |
@@ -83,7 +83,7 @@ Keep the `ETag` and send it as `If-None-Match`; an unchanged release answers `30
 
 ## Conventions
 
-- Lists answer `{ items, nextCursor }`; pass `nextCursor` back as `cursor`. `GET /v1/namespaces` is a complete list (`nextCursor: null`, bounded by `MAX_NAMESPACES`), a documented exception to paging; releases page newest first. Namespace names, keys and release numbers are natural keys.
+- Lists answer `{ items, nextCursor }`; pass `nextCursor` back as `cursor`. `GET /v1/namespaces` pages by name (`limit` default 200, max 500; a namespace-scoped key only ever sees its own names); releases page newest first. Namespace names, keys and release numbers are natural keys.
 - Namespace creation, import, publish, review and rollback honour `Idempotency-Key`: a repeat with the same key (per API key and caller — the console's `X-Actor` counts — for 24 h) replays the first 2xx answer with `Idempotent-Replayed: true`; another body is `409 IDEMPOTENCY_MISMATCH`.
 
 ## Examples

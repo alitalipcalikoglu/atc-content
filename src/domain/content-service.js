@@ -72,7 +72,13 @@ export class ContentService {
     });
   }
 
-  /** @param {string} name @param {{ description?: string, defaultLocale?: string }} patch @param {string} _actor */
+  /**
+   * Change the description or the default locale. Switching the default re-checks every value against
+   * the new default right away: values whose placeholders differ from it, or whose key has no value in
+   * it, are returned (they would block the next publish) instead of surfacing only at publish time.
+   * @param {string} name @param {{ description?: string, defaultLocale?: string }} patch @param {string} _actor
+   * @returns {{ row: NamespaceRow, mismatched: { key: string, locale: string, reason: string }[], mismatchedCount: number }}
+   */
   updateNamespace(name, patch, _actor) {
     return this.db.transaction(() => {
       const ns = this.namespace(name);
@@ -88,8 +94,17 @@ export class ContentService {
         }
       }
       this.content.updateNamespace(name, { defaultLocale, description: patch.description ?? ns.description }, now);
-      return this.namespace(name);
+      const problems = defaultLocale === ns.default_locale ? [] : this.#drift(name, defaultLocale);
+      return { row: this.namespace(name), mismatched: problems.slice(0, ContentService.REPORT_MAX), mismatchedCount: problems.length };
     });
+  }
+
+  /** Values that block publishing because of the default locale: placeholder drift or no default value. @param {string} ns @param {string} defaultLocale */
+  #drift(ns, defaultLocale) {
+    return [
+      ...this.content.mismatched(ns).map((p) => ({ ...p, reason: 'placeholders differ from the default locale' })),
+      ...this.content.orphans(ns).map((p) => ({ ...p, reason: `no ${defaultLocale} value` })),
+    ];
   }
 
   /** @param {string} name */
@@ -406,8 +421,7 @@ export class ContentService {
     const out = this.db.transaction(() => {
       const row = this.namespace(ns);
       const problems = [
-        ...this.content.mismatched(ns).map((p) => ({ ...p, reason: 'placeholders differ from the default locale' })),
-        ...this.content.orphans(ns).map((p) => ({ ...p, reason: `no ${row.default_locale} value` })),
+        ...this.#drift(ns, row.default_locale),
         ...(this.limits.publishRequiresReview ? this.content.unapproved(ns).map((p) => ({ key: p.key, locale: p.locale, reason: `not approved (${p.review})` })) : []),
       ];
       if (problems.length) throw new ContentError('UNPUBLISHABLE', `${problems.length} value(s) must be fixed before publishing`, { problems: problems.slice(0, ContentService.REPORT_MAX) });
