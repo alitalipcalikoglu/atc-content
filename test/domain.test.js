@@ -142,14 +142,14 @@ test('rollback: new release with old content, optional draft restore, retention'
 test('import and export: flat and nested, report, no deletion, published source', () => {
   const { service } = seeded();
   const en = service.importLocale('web', 'en', { nav: { home: 'Home', cart: 'Cart ({count})' }, 'footer.copy': '© {year}', 'Bad': 'x', num: 5 }, 'x');
-  assert.deepEqual(en, { locale: 'en', added: 3, updated: 0, unchanged: 0, invalidCount: 2, invalid: [{ key: 'num', reason: 'value must be a string or an object of strings' }, { key: 'Bad', reason: 'key must match [a-z0-9][a-z0-9._-]{0,127}' }] });
+  assert.deepEqual(en, { locale: 'en', mode: 'merge', dryRun: false, removed: 0, removedKeys: [], added: 3, updated: 0, unchanged: 0, invalidCount: 2, invalid: [{ key: 'num', reason: 'value must be a string or an object of strings' }, { key: 'Bad', reason: 'key must match [a-z0-9][a-z0-9._-]{0,127}' }] });
   const tr = service.importLocale('web', 'tr', { 'nav.home': 'Ana sayfa', 'nav.cart': 'Sepet', 'footer.copy': '© {year}', unknown: 'x' }, 'x');
   assert.deepEqual([tr.added, tr.updated, tr.unchanged, tr.invalidCount], [2, 0, 0, 2]);
   assert.match(tr.invalid.find((i) => i.key === 'nav.cart')?.reason ?? '', /placeholders/);
   assert.match(tr.invalid.find((i) => i.key === 'unknown')?.reason ?? '', /import en first/);
   const again = service.importLocale('web', 'en', { nav: { home: 'Home!' }, 'footer.copy': '© {year}' }, 'x');
   assert.deepEqual([again.added, again.updated, again.unchanged], [0, 1, 1]);
-  assert.equal(service.content.translation('web', 'nav.cart', 'en')?.value, 'Cart ({count})', 'import never deletes');
+  assert.equal(service.content.translation('web', 'nav.cart', 'en')?.value, 'Cart ({count})', 'a merge import never deletes');
   assert.throws(() => service.importLocale('web', 'de', {}, 'x'), fails('LOCALE_NOT_FOUND'));
 
   assert.deepEqual(service.exportLocale('web', 'en', { source: 'draft', nested: false }).strings, { 'footer.copy': '© {year}', 'nav.cart': 'Cart ({count})', 'nav.home': 'Home!' });

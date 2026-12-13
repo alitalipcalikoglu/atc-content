@@ -54,7 +54,7 @@ test('API: every write route records its action; denials too; reads do not', asy
   assert.deepEqual(create.meta, { defaultLocale: 'en', locales: ['en', 'tr'] });
   assert.deepEqual(locale.meta, { locale: 'de', fallback: null, created: true });
   assert.deepEqual([key.target, key.meta], [{ type: 'key', id: 'web/hello' }, { created: true, locales: ['en'], description: false }]);
-  assert.deepEqual(imp.meta, { locale: 'tr', added: 1, updated: 0, unchanged: 0, invalid: 0 });
+  assert.deepEqual(imp.meta, { locale: 'tr', mode: 'merge', dryRun: false, added: 1, updated: 0, unchanged: 0, removed: 0, invalid: 0 });
   assert.deepEqual(pub.meta, { release: 1, keys: 1 });
   assert.deepEqual(rb.meta, { release: 2, rollbackOf: 1, restoreDraft: false });
 

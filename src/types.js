@@ -141,6 +141,10 @@
 /**
  * @typedef {object} ImportReport
  * @property {string} locale
+ * @property {'merge'|'replace'} mode
+ * @property {boolean} dryRun    True: nothing was stored; the counts say what would have happened.
+ * @property {number} removed    `replace` only: values (or, for the default locale, keys) deleted because the file lacks them.
+ * @property {string[]} removedKeys  First 100 removed keys.
  * @property {number} added
  * @property {number} updated
  * @property {number} unchanged

@@ -64,7 +64,7 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | POST / GET | `/v1/namespaces/:ns/keys/:key/comments` | write / read | Add `{ text, mediaId? }`; list newest first (`limit`, `cursor`) |
 | DELETE | `/v1/namespaces/:ns/keys/:key/comments/:id` | write (author) or admin | Delete a comment |
 | GET | `/v1/namespaces/:ns/keys/:key/history` | read | Value changes newest first: `{ id, locale, value, actor, at, reason }`; `locale`, `limit`, `cursor` |
-| POST | `/v1/namespaces/:ns/import` | write | Merge flat or nested JSON into one locale; report added/updated/unchanged/invalid |
+| POST | `/v1/namespaces/:ns/import` | write | Load flat or nested JSON into one locale; `mode: merge` (default) or `replace` (drops what the file lacks, reported as `removed`); `?dryRun=true` reports without storing |
 | GET | `/v1/namespaces/:ns/export/:locale` | read | One locale's own values; `source=draft\|published`, `format=flat\|nested` |
 | POST | `/v1/namespaces/:ns/review` | write (approve: `REVIEWER_ROLE`) | `{ decision: approve\|reject, note?, items: [{ key, locale, value? }] }` → `{ updated, skipped: [{ key, locale, code, reason }] }` |
 | PATCH | `/v1/namespaces/:ns/reviews/:id` | write | `{ assignee }` (or `null`) on one value; `id` is `<key>:<locale>` |

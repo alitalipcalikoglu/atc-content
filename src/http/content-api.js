@@ -202,9 +202,10 @@ export class ContentApi {
     });
 
     // ---- import / export
-    api.post('/namespaces/:ns/import', { config: { idempotent: true, audit: AuditClient.route('atc-content.translations.import', nsTarget, (_r, b) => ({ locale: b.locale, added: b.added, updated: b.updated, unchanged: b.unchanged, invalid: b.invalidCount })) }, ...write, schema: { params: Schemas.nsParams, body: Schemas.importBody } }, async (request) => {
-      const b = /** @type {{ locale: string, strings: Record<string, unknown> }} */ (request.body);
-      return s.importLocale(p(request).ns, b.locale, b.strings, actor(request));
+    api.post('/namespaces/:ns/import', { config: { idempotent: true, audit: AuditClient.route('atc-content.translations.import', nsTarget, (_r, b) => ({ locale: b.locale, mode: b.mode, dryRun: b.dryRun, added: b.added, updated: b.updated, unchanged: b.unchanged, removed: b.removed, invalid: b.invalidCount })) }, ...write, schema: { params: Schemas.nsParams, querystring: Schemas.importQuery, body: Schemas.importBody } }, async (request) => {
+      const b = /** @type {{ locale: string, strings: Record<string, unknown>, mode?: 'merge'|'replace' }} */ (request.body);
+      const dryRun = /** @type {{ dryRun?: string }} */ (request.query).dryRun === 'true';
+      return s.importLocale(p(request).ns, b.locale, b.strings, actor(request), { mode: b.mode ?? 'merge', dryRun });
     });
 
     api.get('/namespaces/:ns/export/:locale', { ...read, schema: { params: Schemas.localeParams, querystring: Schemas.exportQuery } }, async (request) => {

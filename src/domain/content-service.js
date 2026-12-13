@@ -438,45 +438,77 @@ export class ContentService {
   // ---- import / export
 
   /**
-   * Merge a flat or nested JSON object into one locale. Valid entries are applied, invalid ones
-   * reported; nothing is deleted. Importing the default locale creates missing keys.
+   * Load a flat or nested JSON object into one locale. Valid entries are applied, invalid ones
+   * reported. Importing the default locale creates missing keys.
+   * - `merge` (default): nothing is deleted.
+   * - `replace`: the locale ends up holding only the file's keys. For another locale, values of keys
+   *   absent from the file are removed; for the default locale, keys absent from the file are deleted
+   *   with every locale's value (a key is defined by its default value). Keys present in the file with
+   *   an invalid value are kept as they are.
+   * With `dryRun` the whole import runs and is rolled back: the report says what would happen.
    * @param {string} ns
    * @param {string} rawLocale
    * @param {Record<string, unknown>} strings
    * @param {string} actor
+   * @param {{ mode?: 'merge'|'replace', dryRun?: boolean }} [opts]
    * @returns {ImportReport}
    */
-  importLocale(ns, rawLocale, strings, actor) {
+  importLocale(ns, rawLocale, strings, actor, { mode = 'merge', dryRun = false } = {}) {
     const locale = Locales.canonical(rawLocale);
     const { entries, invalid } = KeyPaths.flatten(strings);
-    const report = { locale, added: 0, updated: 0, unchanged: 0, invalidCount: 0, invalid: /** @type {{ key: string, reason: string }[]} */ ([]) };
+    /** @type {ImportReport} */
+    const report = { locale, mode, dryRun, added: 0, updated: 0, unchanged: 0, removed: 0, removedKeys: [], invalidCount: 0, invalid: [] };
     const reject = (/** @type {string} */ key, /** @type {string} */ reason) => {
       report.invalidCount++;
       if (report.invalid.length < ContentService.REPORT_MAX) report.invalid.push({ key, reason });
     };
     for (const i of invalid) reject(i.key, i.reason);
-    this.db.transaction(() => {
-      const row = this.namespace(ns);
-      this.#locale(ns, locale);
-      const now = this.clock();
-      let count = this.content.keyCount(ns);
-      const seen = new Set();
-      for (const [key, value] of entries) {
-        if (!KeyPaths.valid(key)) { reject(key.slice(0, 200), 'key must match [a-z0-9][a-z0-9._-]{0,127}'); continue; }
-        if (seen.has(key)) { reject(key, 'key appears twice (flat and nested)'); continue; }
-        seen.add(key);
-        if (!this.content.key(ns, key)) {
-          if (locale !== row.default_locale) { reject(key, `unknown key; import ${row.default_locale} first`); continue; }
-          if (count >= this.limits.maxKeysPerNamespace) { reject(key, `namespace key limit ${this.limits.maxKeysPerNamespace} reached`); continue; }
-          this.content.insertKey(ns, key, '', now);
-          count++;
+    const rollback = Symbol('dry run');
+    try {
+      this.db.transaction(() => {
+        const row = this.namespace(ns);
+        this.#locale(ns, locale);
+        const now = this.clock();
+        let count = this.content.keyCount(ns);
+        const seen = new Set();
+        for (const [key, value] of entries) {
+          if (!KeyPaths.valid(key)) { reject(key.slice(0, 200), 'key must match [a-z0-9][a-z0-9._-]{0,127}'); continue; }
+          if (seen.has(key)) { reject(key, 'key appears twice (flat and nested)'); continue; }
+          seen.add(key);
+          if (!this.content.key(ns, key)) {
+            if (locale !== row.default_locale) { reject(key, `unknown key; import ${row.default_locale} first`); continue; }
+            if (count >= this.limits.maxKeysPerNamespace) { reject(key, `namespace key limit ${this.limits.maxKeysPerNamespace} reached`); continue; }
+            this.content.insertKey(ns, key, '', now);
+            count++;
+          }
+          const result = this.#setValue(row, key, locale, value, actor, now, 'import');
+          if (typeof result === 'object') reject(key, result.reason);
+          else report[result]++;
         }
-        const result = this.#setValue(row, key, locale, value, actor, now, 'import');
-        if (typeof result === 'object') reject(key, result.reason);
-        else report[result]++;
-      }
-      if (report.added || report.updated) this.content.touch(ns, now);
-    });
+        if (mode === 'replace') {
+          for (const i of invalid) seen.add(i.key);
+          const gone = (/** @type {string} */ key) => {
+            report.removed++;
+            if (report.removedKeys.length < ContentService.REPORT_MAX) report.removedKeys.push(key);
+          };
+          if (locale === row.default_locale) {
+            for (const k of this.content.allKeys(ns)) {
+              if (seen.has(k.key)) continue;
+              this.content.deleteKey(ns, k.key);
+              this.content.deleteKeyHistory(ns, k.key);
+              this.content.deleteKeyComments(ns, k.key);
+              gone(k.key);
+            }
+          } else {
+            for (const t of this.content.translationsOfLocale(ns, locale)) if (!seen.has(t.key) && this.#removeValue(row, t.key, locale, actor, now, 'import')) gone(t.key);
+          }
+        }
+        if (report.added || report.updated || report.removed) this.content.touch(ns, now);
+        if (dryRun) throw rollback;
+      });
+    } catch (err) {
+      if (err !== rollback) throw err;
+    }
     return report;
   }
 

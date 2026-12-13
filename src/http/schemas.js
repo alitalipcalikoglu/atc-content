@@ -27,7 +27,8 @@ export class Schemas {
     description: Schemas.description,
     values: { type: 'object', maxProperties: 500, additionalProperties: { anyOf: [{ type: 'string' }, { type: 'null' }] } },
   });
-  static importBody = Schemas.body(['locale', 'strings'], { locale: Schemas.locale, strings: { type: 'object' } });
+  static importBody = Schemas.body(['locale', 'strings'], { locale: Schemas.locale, strings: { type: 'object' }, mode: { type: 'string', enum: ['merge', 'replace'] } });
+  static importQuery = { type: 'object', additionalProperties: false, properties: { dryRun: { type: 'string', enum: ['true', 'false'] } } };
   static publish = Schemas.body([], { note: Schemas.note });
   static rollback = Schemas.body(['release'], { release: Schemas.release, note: Schemas.note, restoreDraft: { type: 'boolean' } });
 

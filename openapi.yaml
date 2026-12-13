@@ -530,12 +530,18 @@ paths:
       operationId: atc-content.translations.import
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
-      summary: Merge a flat or nested JSON object into one locale
+      summary: Load a flat or nested JSON object into one locale
       description: >
         Nested objects are flattened on `.`. Valid entries are applied, invalid ones reported
-        (first 100, with `invalidCount` as the total); nothing is deleted. Importing the default
-        locale creates missing keys; other locales only fill keys that already have a default value.
+        (first 100, with `invalidCount` as the total). Importing the default locale creates missing
+        keys; other locales only fill keys that already have a default value. `mode: merge` (default)
+        deletes nothing. `mode: replace` removes what the file lacks: for another locale, that
+        locale's values of absent keys; for the default locale, absent keys with every locale's value,
+        history and comments. Keys listed with an invalid value are kept. `removed` counts them,
+        `removedKeys` lists the first 100. `?dryRun=true` runs the import and rolls it back.
       tags: [transfer]
+      parameters:
+        - { name: dryRun, in: query, schema: { type: string, enum: ["true", "false"] }, description: "true: report only, store nothing." }
       requestBody:
         required: true
         content:
@@ -547,6 +553,7 @@ paths:
               properties:
                 locale: { $ref: "#/components/schemas/Locale" }
                 strings: { type: object }
+                mode: { type: string, enum: [merge, replace], default: merge }
       responses:
         "200":
           description: Import report.
@@ -554,9 +561,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [locale, added, updated, unchanged, invalidCount, invalid]
+                required: [locale, mode, dryRun, added, updated, unchanged, removed, removedKeys, invalidCount, invalid]
                 properties:
                   locale: { type: string }
+                  mode: { type: string, enum: [merge, replace] }
+                  dryRun: { type: boolean }
+                  removed: { type: integer }
+                  removedKeys: { type: array, items: { type: string } }
                   added: { type: integer }
                   updated: { type: integer }
                   unchanged: { type: integer }
