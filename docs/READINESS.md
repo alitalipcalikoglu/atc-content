@@ -51,8 +51,12 @@ returned: the route needs no credentials). Read-only, safe to poll.
 
 ## Graceful shutdown
 `SIGTERM`/`SIGINT` run, in order: `app.close()` (stop accepting, drain in-flight requests) →
-`audit.close()` (final flush) → `db.close()`. A 30 s force-exit timer runs in parallel
-(`Lifecycle.install`). PM2 `kill_timeout` is 35 s, above it. `uncaughtException` exits immediately.
+`publisher.close(publisherCloseMs)` (the webhook-out event publisher drains for at most one delivery
+timeout) → `audit.drain({ timeoutMs: AUDIT_DRAIN_MS })` (keeps delivering the buffered audit events with backoff until the buffer is empty or the budget is spent) → `audit.close()` (one last request per pending batch, no backoff; what still fails is lost and logged once) → `db.close()`. The force-exit timer is derived, not fixed: `Config.forceExitMs` = 5 000
+(request drain) + `WEBHOOK_OUT_TIMEOUT_MS` (5 000, also the bound when events are off) + `AUDIT_DRAIN_MS`
+(5 000) + 5 000 margin = 20 000 ms by default (`Lifecycle.install`). PM2 `kill_timeout` is 25 s, above it
+(`test/shutdown.test.js`). An unhandled rejection runs the same steps and exits 1; `uncaughtException`
+exits immediately.
 
 ## Resource limits
 - `BODY_LIMIT` (default 1 MiB): request body cap; bounds one import.

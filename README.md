@@ -111,6 +111,7 @@ All configuration is environment variables; see [.env.example](.env.example) for
 | `TLS_CERT_PATH`, `TLS_KEY_PATH` | empty | Serve HTTPS directly (both or neither) |
 | `WEBHOOK_OUT_URL`, `WEBHOOK_OUT_API_KEY`, `WEBHOOK_OUT_TIMEOUT_MS` | empty, empty, `5000` | Publish events to atc-webhook-out (URL and key both or neither; a `publish` key) |
 | `AUDIT_URL`, `AUDIT_API_KEY` | empty | Forward audit events (both or neither) |
+| `AUDIT_DRAIN_MS` | `5000` | Shutdown budget for delivering the audit backlog (`30s` and the other duration forms are accepted). The force-exit budget is 5 000 + `WEBHOOK_OUT_TIMEOUT_MS` + `AUDIT_DRAIN_MS` + 5 000 (20 000 ms by default); PM2 `kill_timeout` (25 000) must exceed it, see [docs/READINESS.md](docs/READINESS.md) |
 | `LOG_LEVEL` | `info` | Pino level |
 
 Invalid configuration stops the process at start with a readable message.
@@ -153,7 +154,7 @@ docs/READINESS.md        operational contract
 
 ## Events
 
-With `WEBHOOK_OUT_URL` set, a publish sends `content.release.published` and a rollback `content.release.rolled_back` (namespace, release number, actor). Subscribers refresh their copy instead of waiting for `max-age`. Best effort; see [examples/events.md](examples/events.md).
+With `WEBHOOK_OUT_URL` set, a publish sends `content.release.published` and a rollback `content.release.rolled_back` (namespace, release number, actor). Subscribers refresh their copy instead of waiting for `max-age`. Best effort: events wait in memory (at most 500; the oldest is dropped when full) and a crash before delivery loses them, so a mirror such as atc-search then stays on the previous release until the next publish or a manual sync of that namespace; `events_publish_total{outcome="dropped"}` counts the losses. See [examples/events.md](examples/events.md).
 
 ## Audit events
 
