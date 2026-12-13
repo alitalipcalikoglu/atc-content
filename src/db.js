@@ -110,5 +110,26 @@ export class Database extends CoreDatabase {
     ALTER TABLE translations ADD COLUMN assigned_at INTEGER;
     CREATE INDEX translations_assignee ON translations (assignee, review, ns, key, locale);
     `,
+    `
+    -- Translation memory: a trigram index over draft values (GET /v1/tm). Both tables cascade from
+    -- translations; values written before this migration are indexed at start-up (MemoryStore.reindexMissing).
+    CREATE TABLE tm_entries (
+      ns     TEXT NOT NULL,
+      key    TEXT NOT NULL,
+      locale TEXT NOT NULL,
+      grams  INTEGER NOT NULL,
+      PRIMARY KEY (ns, key, locale),
+      FOREIGN KEY (ns, key, locale) REFERENCES translations(ns, key, locale) ON DELETE CASCADE
+    );
+    CREATE TABLE tm_grams (
+      locale TEXT NOT NULL,
+      gram   TEXT NOT NULL,
+      ns     TEXT NOT NULL,
+      key    TEXT NOT NULL,
+      PRIMARY KEY (locale, gram, ns, key),
+      FOREIGN KEY (ns, key, locale) REFERENCES translations(ns, key, locale) ON DELETE CASCADE
+    ) WITHOUT ROWID;
+    CREATE INDEX tm_grams_owner ON tm_grams (ns, key, locale);
+    `,
   ];
 }

@@ -47,6 +47,8 @@ export class Application {
     const api = new ContentApi({ config, audit: this.audit, publisher: this.publisher, service: this.service, content: this.content, releases: this.releases, db: this.db, version: this.version });
     const app = await api.build();
     this.app = app;
+    const indexed = this.content.memory.reindexMissing();
+    if (indexed) app.log.info({ indexed }, 'translation memory: indexed values written before the index existed');
     const { shutdown } = Lifecycle.install({
       // Order and budget: core README "Shutdown order"; forceExitMs is derived in Config, kill_timeout in ecosystem.config.cjs exceeds it.
       forceExitMs: config.forceExitMs,

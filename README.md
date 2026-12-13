@@ -45,6 +45,7 @@ npm run typecheck
 - **Draft and releases**: every edit changes the draft. `publish` snapshots the whole namespace as release N+1 (immutable). `rollback` publishes an earlier release's content as a new release (optionally replacing the draft too; restored values come back `approved`, since they had been published, with the release noted in the review). The newest `RELEASE_RETENTION` releases are kept. A rollback release holds its own copy of the content, so it keeps working after the release it rolled back to is pruned; its `rollbackOf` then names a number that answers `404 RELEASE_NOT_FOUND`.
 - **History**: every change to a draft value (edit, import, removal, MT suggestion, restore by rollback) is appended to the key's history with the value, actor, time and reason; the newest `HISTORY_KEEP` entries are kept per key and locale. Deleting a key or locale deletes its history.
 - **Comments**: a thread per key (text up to 2 000 characters, optional `mediaId` of a screenshot in atc-media; the service stores the id and never fetches it). Its author or an `admin` key may delete a comment. At most 1 000 per key; deleting the key deletes them.
+- **Translation memory**: `GET /v1/tm` suggests existing translations for a source text: values in the source locale across every namespace the key may reach, scored by trigram Dice similarity (≥ 0.5, best 10), each with the same key's target-locale value. Suggestions only; nothing is written. The trigram index lives in SQLite next to the values and follows every write.
 - **Bundle**: the latest release for one locale, each key resolved along the locale's chain, as a flat `{ key: string }` map.
 
 ## API
@@ -74,6 +75,7 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | GET | `/v1/namespaces/:ns/releases`, `/v1/namespaces/:ns/releases/:number` | read | Release history; one release with content |
 | GET | `/v1/namespaces/:ns/releases/:a/diff/:b` | read | `{ added, removed, changed: [{ key, locale, from, to }], truncated }` from release `a` to `b`, at most 10 000 entries |
 | GET | `/v1/bundles/:ns/:locale` | read, or none when public | Published, fallback-resolved strings; `ETag` / `If-None-Match` and `Last-Modified` / `If-Modified-Since` → `304`, `Cache-Control: public, max-age=60` |
+| GET | `/v1/tm` | read | Translation memory: `q`, `source`, `target`, `limit` (≤ 10) → `{ items: [{ namespace, key, score, source, target, targetReview }], nextCursor: null }` |
 | GET | `/v1/stats` | read | Totals (namespaces, keys, locales, missing, mismatched, releases, last publish) and one row per namespace |
 
 Errors are `{ "error": { "code", "message", "details"? } }` with stable codes: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND`, `REVIEW_NOT_FOUND`, `NOT_FOUND` (404); `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429). A review answers 200 and lists the items it skipped with `SELF_REVIEW` or `CHANGED`. Full contract: [openapi.yaml](openapi.yaml).
@@ -87,7 +89,7 @@ curl -s -H "Authorization: Bearer $READ_KEY" http://localhost:3013/v1/bundles/we
 
 Keep the `ETag` and send it as `If-None-Match`; an unchanged release answers `304`. A small caching client is in [examples/bundles.md](examples/bundles.md).
 
-`/v1/info` capabilities: `locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, `icu-messages`, `review`, and `public-bundles` when `CONTENT_PUBLIC_BUNDLES=true`.
+`/v1/info` capabilities: `locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, `icu-messages`, `review`, `history`, `comments`, `release-diff`, `translation-memory`, and `public-bundles` when `CONTENT_PUBLIC_BUNDLES=true`.
 
 ## Conventions
 

@@ -82,7 +82,7 @@ export class ContentApi {
     registerInfo(app, {
       service: 'atc-content',
       version: this.version,
-      capabilities: ['locale-fallback', 'placeholder-check', 'releases', 'bundle-etag', 'import-export', 'icu-messages', 'review', ...(config.publicBundles ? ['public-bundles'] : [])],
+      capabilities: ['locale-fallback', 'placeholder-check', 'releases', 'bundle-etag', 'import-export', 'icu-messages', 'review', 'history', 'comments', 'release-diff', 'translation-memory', ...(config.publicBundles ? ['public-bundles'] : [])],
       schemaVersion: this.db.schemaVersion,
     });
     await app.register((api) => this.#registerV1(api), { prefix: '/v1' });
@@ -280,6 +280,11 @@ export class ContentApi {
       }
       s.countBundle(ns, 'ok');
       return reply.type('application/json; charset=utf-8').send(body);
+    });
+
+    api.get('/tm', { ...read, schema: { querystring: Schemas.tmQuery } }, async (request) => {
+      const q = /** @type {{ q: string, source: string, target: string, limit?: string }} */ (request.query);
+      return { items: s.suggest({ query: q.q, source: q.source, target: q.target, limit: q.limit ? Number(q.limit) : ContentService.TM_MAX, only: request.apiKey?.scopes ?? null }), nextCursor: null };
     });
 
     api.get('/stats', read, async (request) => {

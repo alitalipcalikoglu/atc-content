@@ -22,6 +22,9 @@ export class ContentService {
   static REPORT_MAX = 100;
   static COMMENTS_PER_KEY = 1_000;
   static DIFF_MAX = 10_000;
+  /** Translation memory: minimum Dice similarity and most suggestions per query. */
+  static TM_MIN_SCORE = 0.5;
+  static TM_MAX = 10;
   static COMMENT_MAX = 2_000;
 
   /**
@@ -362,6 +365,26 @@ export class ContentService {
       if (!row) throw new ContentError('COMMENT_NOT_FOUND', `comment ${id} does not exist on "${key}"`);
       if (row.author !== actor && !admin) throw new ContentError('FORBIDDEN', 'only the author of a comment or an admin key may delete it');
       this.content.deleteComment(id);
+    });
+  }
+
+  // ---- translation memory
+
+  /**
+   * Fuzzy matches for `query` among existing `source` values across namespaces, each with the same
+   * key's `target` value: suggestions only, nothing is written.
+   * @param {{ query: string, source: string, target: string, limit: number, only: string[]|null }} q
+   */
+  suggest({ query, source: rawSource, target: rawTarget, limit, only }) {
+    const source = Locales.canonical(rawSource);
+    const target = Locales.canonical(rawTarget);
+    if (source === target) throw new ContentError('INVALID_VALUE', 'source and target must be different locales');
+    const hits = this.content.memory.matches({ query, source, target, only, min: ContentService.TM_MIN_SCORE, limit: Math.min(limit, ContentService.TM_MAX) });
+    return hits.flatMap((h) => {
+      const s = this.content.translation(h.ns, h.key, source);
+      const t = this.content.translation(h.ns, h.key, target);
+      if (!s || !t) return [];
+      return [{ namespace: h.ns, key: h.key, score: Math.round(Number(h.score) * 1000) / 1000, source: s.value, target: t.value, targetReview: t.review }];
     });
   }
 

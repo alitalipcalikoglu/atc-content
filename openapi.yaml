@@ -115,7 +115,7 @@ paths:
                   capabilities:
                     type: array
                     items: { type: string }
-                    description: "`locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, plus `public-bundles` when CONTENT_PUBLIC_BUNDLES=true."
+                    description: "`locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, `icu-messages`, `review`, `history`, `comments`, `release-diff`, `translation-memory`, plus `public-bundles` when CONTENT_PUBLIC_BUNDLES=true."
                   schemaVersion: { type: integer, description: "SQLite PRAGMA user_version of the open database." }
                   serviceCore: { type: string, description: "@atc-web/atc-service-core version actually running." }
 
@@ -947,6 +947,47 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/tm:
+    get:
+      operationId: atc-content.tm.search
+      summary: Translation memory suggestions
+      description: >
+        Draft values in the `source` locale, across every namespace the key may reach, whose text is
+        similar to `q` (trigram Dice coefficient ≥ 0.5 over NFKC-normalised, lower-cased text; the
+        first 256 characters of a value are indexed), each with the same key's `target` value. Best
+        first, at most 10. Keys without a `target` value are left out. Suggestions only.
+      tags: [keys]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 500 } }
+        - { name: source, in: query, required: true, schema: { $ref: "#/components/schemas/Locale" } }
+        - { name: target, in: query, required: true, schema: { $ref: "#/components/schemas/Locale" } }
+        - { name: limit, in: query, schema: { type: string, pattern: "^([1-9]|10)$" }, description: Default and max 10. }
+      responses:
+        "200":
+          description: Suggestions; never more than one page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [namespace, key, score, source, target, targetReview]
+                      properties:
+                        namespace: { type: string }
+                        key: { type: string }
+                        score: { type: number, minimum: 0.5, maximum: 1 }
+                        source: { type: string }
+                        target: { type: string }
+                        targetReview: { type: string, enum: [pending, approved, rejected] }
+                  nextCursor: { type: "null", description: Always null; at most 10 suggestions. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v1/stats:
     get:

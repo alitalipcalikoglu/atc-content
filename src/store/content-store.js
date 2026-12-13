@@ -1,3 +1,5 @@
+import { MemoryStore } from './memory-store.js';
+
 /** @typedef {import('../db.js').Database} Database */
 /** @typedef {import('../types.js').NamespaceRow} NamespaceRow */
 /** @typedef {import('../types.js').LocaleRow} LocaleRow */
@@ -14,6 +16,8 @@ export class ContentStore {
   /** @param {Database} db */
   constructor(db) {
     this.db = db;
+    /** Trigram index kept in step with every value write. */
+    this.memory = new MemoryStore(db);
     const N = ContentStore.NS;
     const T = ContentStore.TR;
     this.stmt = {
@@ -207,6 +211,7 @@ export class ContentStore {
   /** Insert or change a value; a change resets its review to pending. @param {Omit<TranslationRow, 'review'|'reviewed_by'|'reviewed_at'|'review_note'|'assignee'|'assigned_by'|'assigned_at'>} t */
   upsertTranslation(t) {
     this.stmt.upsertTr.run(t.ns, t.key, t.locale, t.value, t.placeholders, t.updated_by, t.updated_at);
+    this.memory.index(t.ns, t.key, t.locale, t.value);
   }
 
   /** @param {string} ns @param {string} key @param {string} locale @returns {TranslationRow|undefined} */

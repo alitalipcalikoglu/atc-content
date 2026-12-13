@@ -73,6 +73,10 @@ export class Schemas {
     type: 'object', additionalProperties: false,
     properties: { assignee: Schemas.assignee, state: { type: 'string', enum: ['pending', 'approved', 'rejected'] }, namespace: Schemas.ns, limit: Schemas.pageLimit, cursor: Schemas.opaqueCursor },
   };
+  static tmQuery = {
+    type: 'object', additionalProperties: false, required: ['q', 'source', 'target'],
+    properties: { q: { type: 'string', minLength: 1, maxLength: 500 }, source: Schemas.locale, target: Schemas.locale, limit: { type: 'string', pattern: '^([1-9]|10)$' } },
+  };
   static historyQuery = { type: 'object', additionalProperties: false, properties: { locale: Schemas.locale, limit: Schemas.pageLimit, cursor: Schemas.opaqueCursor } };
   static releasesQuery = { type: 'object', additionalProperties: false, properties: { limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|100)$' }, cursor: { type: 'string', pattern: '^[0-9]{1,10}$' } } };
 }

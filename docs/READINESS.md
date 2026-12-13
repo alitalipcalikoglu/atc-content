@@ -47,7 +47,12 @@ Schema (`Database.MIGRATIONS[0]`):
 - `translations` review assignment (v5): `assignee`, `assigned_by`, `assigned_at`; index
   `(assignee, review, ns, key, locale)` for `GET /v1/reviews`.
 
-Migrations: 5 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`, v5 review assignment); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
+- `tm_entries` (`(ns, key, locale)` PK, `grams`) and `tm_grams` (`(locale, gram, ns, key)` PK,
+  `WITHOUT ROWID`, index `(ns, key, locale)`), both cascading from `translations`: the translation
+  memory's trigram index, rewritten with every value write. Values written before v6 are indexed at
+  start-up (`MemoryStore.reindexMissing`, one transaction, logged with the count).
+
+Migrations: 6 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`, v5 review assignment, v6 translation memory index); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
 and `schema_migrations`; an existing database is snapshotted with `VACUUM INTO` before the first
 pending migration. A database newer than the build refuses to open. No down migrations.
 
@@ -74,7 +79,9 @@ exits immediately.
   `MAX_LOCALES_PER_NAMESPACE` (50): `LIMIT_EXCEEDED` (409) / `INVALID_VALUE` (400) beyond.
 - `RELEASE_RETENTION` (100): releases kept per namespace; older ones are deleted on publish.
 - `HISTORY_KEEP` (50): history entries kept per key and locale; older ones are deleted on the write that adds one.
-- Import reports list at most 100 invalid entries (`invalidCount` has the total).
+- Import reports list at most 100 invalid entries (`invalidCount` has the total) and 100 removed keys (`removed` has the total).
+- Translation memory: the first 256 characters of each value are indexed (at most 258 grams per value); a query sends at most 257 grams and returns at most 10 suggestions. Measured worst case (40 000 near-identical values): about 1 s per query, 3 s for a 20 000-key import including indexing.
+- Release diff: at most 10 000 entries (`truncated: true` beyond). Comments: 1 000 per key, 2 000 characters each.
 - Bundle cache: at most 1 000 serialized bundles in memory, reset when full.
 - `RATE_LIMIT_MAX` (1 200) requests per minute per key, per IP for anonymous bundle requests.
 - PM2 `max_memory_restart: '300M'`.
