@@ -142,7 +142,7 @@ paths:
   /v1/namespaces:
     get:
       operationId: atc-content.namespaces.list
-      summary: List namespaces with counts
+      summary: List namespaces with counts (not paginated; every namespace, bounded by MAX_NAMESPACES)
       tags: [namespaces]
       responses:
         "200":

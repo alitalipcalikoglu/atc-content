@@ -154,9 +154,17 @@ class MessageParser {
     this.ws();
     if (Placeholders.SIMPLE_TYPES.has(type)) {
       if (this.src[this.i] === ',') {
-        const end = this.src.indexOf('}', this.i);
-        if (end === -1) this.fail(`{${name}, ${type}, …} is missing its closing }`);
-        if (this.src.slice(this.i, end).includes('{')) this.fail(`the style of {${name}, ${type}} cannot contain {`);
+        // The style runs to the first unquoted }; ICU quoting ('…', '' = one apostrophe) hides braces.
+        let end = this.i;
+        let quoted = false;
+        for (; end < this.src.length; end++) {
+          const c = this.src[end];
+          if (c === "'") { if (this.src[end + 1] === "'") end++; else quoted = !quoted; continue; }
+          if (quoted) continue;
+          if (c === '}') break;
+          if (c === '{') this.fail(`the style of {${name}, ${type}} cannot contain {`);
+        }
+        if (end >= this.src.length) this.fail(`{${name}, ${type}, …} is missing its closing }`);
         this.i = end;
       }
       if (this.src[this.i] !== '}') this.fail(`{${name}, ${type}} is missing its closing }`);
@@ -170,6 +178,7 @@ class MessageParser {
     this.ws();
     if (type !== 'select' && this.src.startsWith('offset:', this.i)) {
       this.i += 7;
+      this.ws(); // ICU allows "offset: 1"
       if (!/^\d+$/.test(this.word())) this.fail(`offset in {${name}, ${type}} must be a whole number`);
       this.ws();
     }
@@ -198,6 +207,9 @@ class MessageParser {
     return true;
   }
 
+  /** Every CLDR plural category: what an unknown language is allowed to use. */
+  static ALL_CATEGORIES = ['zero', 'one', 'two', 'few', 'many', 'other'];
+
   /** @type {Map<string, Set<string>>} */
   static #cache = new Map();
 
@@ -206,7 +218,12 @@ class MessageParser {
     const k = `${locale}|${type}`;
     let set = MessageParser.#cache.get(k);
     if (!set) {
-      set = new Set(new Intl.PluralRules(locale, { type }).resolvedOptions().pluralCategories);
+      const rules = new Intl.PluralRules(locale, { type });
+      const wanted = new Intl.Locale(locale).language;
+      const got = new Intl.Locale(rules.resolvedOptions().locale).language;
+      // Intl falls back silently (to the runtime default, usually "en") for a language it has no
+      // data for; the default's two categories must not then be forced on, say, a Caucasian language.
+      set = got === wanted ? new Set(rules.resolvedOptions().pluralCategories) : new Set(MessageParser.ALL_CATEGORIES);
       MessageParser.#cache.set(k, set);
     }
     return set;

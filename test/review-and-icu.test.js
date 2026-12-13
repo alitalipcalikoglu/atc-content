@@ -10,6 +10,9 @@ test('ICU: argument names from simple, formatted, plural, select and nested argu
   assert.equal(Placeholders.of('{g, select, female {She} male {He} other {They}} liked {n, number} posts on {d, date, short}'), 'd,g,n');
   assert.equal(Placeholders.of('{r, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}'), 'r');
   assert.equal(Placeholders.of('{n, plural, offset:1 =0 {nobody} one {you} other {you and # others}}'), 'n');
+  assert.equal(Placeholders.of('{n, plural, offset: 1 =0 {nobody} one {you} other {you and # others}}'), 'n', 'whitespace after offset: as ICU allows');
+  assert.equal(Placeholders.of("{n, number, '}'} left {m, date, ::'{'MMM}"), 'm,n', 'quoted braces inside a style are text');
+  assert.equal(Placeholders.of('{n, plural, few {x} many {y} other {z}}', 'xx-YY'), 'n', 'a language without plural data accepts every CLDR category');
   assert.equal(Placeholders.of("It''s '{quoted}' {name} {1} { not"), 'name', 'quotes, numbers and stray braces are text');
   assert.equal(Placeholders.of('{count, plural, one {#} few {#} many {#} other {#}}', 'pl'), 'count', 'Polish has few and many');
 });

@@ -57,5 +57,5 @@ That replaces the draft's locales, keys and values with release 3's. Unpublished
 
 ## Pitfalls
 
-- Only the newest `RELEASE_RETENTION` releases (100 by default) are kept per namespace; older ones are deleted on publish and cannot be rolled back to. Numbers are never reused.
+- Only the newest `RELEASE_RETENTION` releases (100 by default) are kept per namespace; older ones are deleted on publish and cannot be rolled back to. Numbers are never reused. `rollbackOf` is a number, not a reference: the release it names may itself have been pruned since.
 - Publishing twice without edits creates two identical releases; check `unpublishedChanges` first if that matters.

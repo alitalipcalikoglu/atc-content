@@ -432,7 +432,7 @@ export class ContentService {
       const content = this.releases.content(ns, input.release);
       if (!content) throw new ContentError('RELEASE_NOT_FOUND', `release ${input.release} of "${ns}" does not exist`);
       const out = this.#release(ns, content, { note: input.note ?? `rollback to release ${input.release}`, rollbackOf: input.release }, actor);
-      if (input.restoreDraft) this.#restoreDraft(ns, content, actor, out.created_at);
+      if (input.restoreDraft) this.#restoreDraft(ns, content, actor, out.created_at, input.release);
       this.content.markPublished(ns, input.restoreDraft ? this.namespace(ns).draft_version : null);
       return out;
     });
@@ -471,8 +471,13 @@ export class ContentService {
     return row;
   }
 
-  /** @param {string} ns @param {ReleaseContent} content @param {string} actor @param {number} now */
-  #restoreDraft(ns, content, actor, now) {
+  /**
+   * Replace the draft with a release's content. The values were published, so they count as reviewed:
+   * they are restored as `approved` (by the rollback actor, noting the release) rather than `pending`,
+   * which with PUBLISH_REQUIRES_REVIEW would block republishing content that had already passed review.
+   * @param {string} ns @param {ReleaseContent} content @param {string} actor @param {number} now @param {number} release
+   */
+  #restoreDraft(ns, content, actor, now, release) {
     for (const k of this.content.allKeys(ns)) this.content.deleteKey(ns, k.key);
     for (const l of this.content.locales(ns)) this.content.deleteLocale(ns, l.locale);
     const row = this.namespace(ns);
@@ -481,7 +486,10 @@ export class ContentService {
     for (const l of content.locales) if (l.fallback) this.content.setFallback(ns, l.locale, l.fallback);
     for (const [key, k] of Object.entries(content.keys)) {
       this.content.insertKey(ns, key, k.description, now);
-      for (const [locale, value] of Object.entries(k.values)) this.content.upsertTranslation({ ns, key, locale, value, placeholders: Placeholders.of(value, locale), updated_by: actor, updated_at: now });
+      for (const [locale, value] of Object.entries(k.values)) {
+        this.content.upsertTranslation({ ns, key, locale, value, placeholders: Placeholders.of(value, locale), updated_by: actor, updated_at: now });
+        this.content.setReview(ns, key, locale, { review: 'approved', by: actor, at: now, note: `restored from release ${release}` });
+      }
     }
     this.content.touch(ns, now);
   }

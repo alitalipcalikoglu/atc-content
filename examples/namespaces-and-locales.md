@@ -52,7 +52,7 @@ Locale tags are BCP 47 `language[-Script][-REGION]` (`en`, `pt-BR`, `zh-Hant-TW`
 ccurl -X PATCH $CONTENT/v1/namespaces/web -d '{"defaultLocale":"tr"}'
 ```
 
-The new default must already be a locale of the namespace and loses its own fallback. Values are checked against the new default at the next publish, so keys without a `tr` value then block publishing until filled.
+The new default must already be a locale of the namespace and loses its own fallback. Values are checked against the new default at the next publish, so keys without a `tr` value then block publishing until filled; the response's `mismatched` count (values out of step with the new default plus keys without a default value) shows at once how much that is.
 
 ## Pitfalls
 

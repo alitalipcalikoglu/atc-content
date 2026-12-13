@@ -26,7 +26,7 @@ Each value is checked against its own locale's CLDR categories. `few` in an Engl
 { "error": { "code": "INVALID_MESSAGE", "message": "\"few\" is not a plural category of tr (other, or =N) (at character 21)" } }
 ```
 
-`=0`, `=1` … exact matches are allowed in every locale. `offset:1` works as in ICU.
+`=0`, `=1` … exact matches are allowed in every locale. `offset:1` (or `offset: 1`) works as in ICU. Plural categories are checked against CLDR for the locale; a language the runtime has no plural data for may use any category.
 
 ## Select and nesting
 
@@ -50,7 +50,7 @@ The key's placeholders are `count` and `gender`: every other locale must use exa
 
 ## Literal braces
 
-`{` that does not start an argument is text: `{ not a placeholder`, `{1}`. To write an argument-looking text literally, quote it ICU style: `'{name}'` renders as `{name}`; `''` is one apostrophe.
+`{` that does not start an argument is text: `{ not a placeholder`, `{1}`. To write an argument-looking text literally, quote it ICU style: `'{name}'` renders as `{name}`; `''` is one apostrophe. Quoting works inside a number/date/time style too: `{n, number, '}'}` is a style of one literal brace.
 
 ## Pitfalls
 

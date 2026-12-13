@@ -61,5 +61,5 @@ Default-locale values need approval too. Without the setting, review states are 
 
 ## Pitfalls
 
-- Imports and rollbacks with `restoreDraft` create `pending` values; with `PUBLISH_REQUIRES_REVIEW` plan a review round after them.
+- Imports create `pending` values; with `PUBLISH_REQUIRES_REVIEW` plan a review round after them. A rollback with `restoreDraft` restores values as `approved` (reviewer: the rollback actor, note `restored from release N`): they were published, so they had passed review.
 - A key with a single writer (one API key, no `X-Actor`) can never be self-approved: give reviewers their own key, or review through the console.

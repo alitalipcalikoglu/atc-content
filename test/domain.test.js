@@ -129,6 +129,7 @@ test('rollback: new release with old content, optional draft restore, retention'
   service.setLocale('web', 'de', {});
   service.rollback('web', { release: 2, restoreDraft: true }, 'x');
   assert.equal(content.translation('web', 'title', 'en')?.value, 'Two');
+  assert.deepEqual([content.translation('web', 'title', 'en')?.review, content.translation('web', 'title', 'en')?.review_note], ['approved', 'restored from release 2'], 'published values come back approved, not pending');
   assert.equal(content.key('web', 'extra'), undefined);
   assert.deepEqual(content.locales('web').map((l) => [l.locale, l.fallback]), [['en', null], ['tr', null], ['tr-CY', 'tr']]);
   assert.equal(service.summary(service.namespace('web')).unpublishedChanges, false);
