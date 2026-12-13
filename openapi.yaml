@@ -843,6 +843,46 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/namespaces/{ns}/releases/{a}/diff/{b}:
+    parameters:
+      - $ref: "#/components/parameters/NsParam"
+      - { name: a, in: path, required: true, description: The older (from) release., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
+      - { name: b, in: path, required: true, description: The newer (to) release., schema: { type: string, pattern: "^[1-9][0-9]{0,9}$" } }
+    get:
+      operationId: atc-content.releases.diff
+      summary: What changed between two releases
+      description: >
+        Per key and locale, ordered by key then locale: `added` (in `b` only), `removed` (in `a`
+        only), `changed` (both, different text). Either order works (`b` older than `a` reads as the
+        reverse change). At most 10 000 entries across the three lists; `truncated: true` when more
+        were left out. A pruned release is `404 RELEASE_NOT_FOUND`.
+      tags: [releases]
+      responses:
+        "200":
+          description: The diff.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [namespace, from, to, added, removed, changed, truncated]
+                properties:
+                  namespace: { type: string }
+                  from: { type: integer }
+                  to: { type: integer }
+                  added: { type: array, items: { $ref: "#/components/schemas/DiffValue" } }
+                  removed: { type: array, items: { $ref: "#/components/schemas/DiffValue" } }
+                  changed:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, locale, from, to]
+                      properties: { key: { type: string }, locale: { type: string }, from: { type: string }, to: { type: string } }
+                  truncated: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/bundles/{ns}/{locale}:
     parameters:
       - $ref: "#/components/parameters/NsParam"
@@ -1123,6 +1163,10 @@ components:
               assignee: { type: [string, "null"] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    DiffValue:
+      type: object
+      required: [key, locale, value]
+      properties: { key: { type: string }, locale: { type: string }, value: { type: string } }
     ReviewItem:
       type: object
       required: [id, namespace, key, locale, state, assignee, assignedBy, assignedAt, updatedBy, updatedAt, reviewedBy, reviewedAt, note]

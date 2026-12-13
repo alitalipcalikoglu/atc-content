@@ -72,6 +72,7 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | POST | `/v1/namespaces/:ns/publish` | write | Draft to release N+1; `409 UNPUBLISHABLE` with the problems while values drifted |
 | POST | `/v1/namespaces/:ns/rollback` | write | `{ release, restoreDraft? }`: earlier content as a new release |
 | GET | `/v1/namespaces/:ns/releases`, `/v1/namespaces/:ns/releases/:number` | read | Release history; one release with content |
+| GET | `/v1/namespaces/:ns/releases/:a/diff/:b` | read | `{ added, removed, changed: [{ key, locale, from, to }], truncated }` from release `a` to `b`, at most 10 000 entries |
 | GET | `/v1/bundles/:ns/:locale` | read, or none when public | Published, fallback-resolved strings; `ETag`, `304`, `Cache-Control: public, max-age=60` |
 | GET | `/v1/stats` | read | Totals (namespaces, keys, locales, missing, mismatched, releases, last publish) and one row per namespace |
 

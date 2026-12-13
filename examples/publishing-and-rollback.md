@@ -38,6 +38,7 @@ Both happen after the default text changes (or the default locale changes). Miss
 ```bash
 ccurl "$CONTENT/v1/namespaces/web/releases?limit=20"       # newest first; pass nextCursor back as &cursor= for older
 ccurl "$CONTENT/v1/namespaces/web/releases/3"              # one release with its full content
+ccurl "$CONTENT/v1/namespaces/web/releases/2/diff/3"       # what release 3 changed; see release-diff.md
 ```
 
 ## Scenario: the new copy broke a layout, go back

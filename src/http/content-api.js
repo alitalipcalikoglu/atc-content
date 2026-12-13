@@ -262,6 +262,11 @@ export class ContentApi {
       return { release: { ...Views.release(row), content } };
     });
 
+    api.get('/namespaces/:ns/releases/:a/diff/:b', { ...read, schema: { params: Schemas.diffParams } }, async (request) => {
+      const { ns, a, b } = /** @type {{ ns: string, a: string, b: string }} */ (request.params);
+      return s.releaseDiff(ns, Number(a), Number(b));
+    });
+
     // ---- bundles for applications
     api.get('/bundles/:ns/:locale', { config: { publicRead: true }, preValidation: [ApiKeyAuth.require('read', { allowAnonymous: true }), scoped], schema: { params: Schemas.localeParams } }, async (request, reply) => {
       const { ns, locale } = p(request);

@@ -36,6 +36,8 @@ export class Schemas {
   static keyParams = { type: 'object', properties: { ns: Schemas.ns, key: Schemas.key }, required: ['ns', 'key'] };
   static releaseParams = { type: 'object', properties: { ns: Schemas.ns, number: { type: 'string', pattern: '^[1-9][0-9]{0,9}$' } }, required: ['ns', 'number'] };
 
+  static diffParams = { type: 'object', properties: { ns: Schemas.ns, a: { type: 'string', pattern: '^[1-9][0-9]{0,9}$' }, b: { type: 'string', pattern: '^[1-9][0-9]{0,9}$' } }, required: ['ns', 'a', 'b'] };
+
   static keysQuery = {
     type: 'object', additionalProperties: false,
     properties: {

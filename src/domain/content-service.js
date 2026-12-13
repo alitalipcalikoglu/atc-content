@@ -21,6 +21,7 @@ export class ContentService {
   static BUNDLE_CACHE_MAX = 1_000;
   static REPORT_MAX = 100;
   static COMMENTS_PER_KEY = 1_000;
+  static DIFF_MAX = 10_000;
   static COMMENT_MAX = 2_000;
 
   /**
@@ -551,6 +552,40 @@ export class ContentService {
     const row = this.releases.get(ns, number);
     if (!row) throw new ContentError('RELEASE_NOT_FOUND', `release ${number} of "${ns}" does not exist`);
     return { row, content: /** @type {ReleaseContent} */ (this.releases.content(ns, number)) };
+  }
+
+  /**
+   * What changed from release `a` to release `b`, per key and locale, ordered by key then locale.
+   * At most DIFF_MAX entries in total across the three lists; `truncated` says more were left out.
+   * @param {string} ns @param {number} a @param {number} b
+   */
+  releaseDiff(ns, a, b) {
+    const from = this.release(ns, a).content;
+    const to = this.release(ns, b).content;
+    /** @type {{ key: string, locale: string, value: string }[]} */
+    const added = [];
+    /** @type {{ key: string, locale: string, value: string }[]} */
+    const removed = [];
+    /** @type {{ key: string, locale: string, from: string, to: string }[]} */
+    const changed = [];
+    let count = 0;
+    let truncated = false;
+    const keys = [...new Set([...Object.keys(from.keys), ...Object.keys(to.keys)])].sort();
+    outer: for (const key of keys) {
+      const fv = from.keys[key]?.values ?? {};
+      const tv = to.keys[key]?.values ?? {};
+      for (const locale of [...new Set([...Object.keys(fv), ...Object.keys(tv)])].sort()) {
+        const f = fv[locale];
+        const t = tv[locale];
+        if (f === t) continue;
+        if (count >= ContentService.DIFF_MAX) { truncated = true; break outer; }
+        count++;
+        if (f === undefined) added.push({ key, locale, value: t });
+        else if (t === undefined) removed.push({ key, locale, value: f });
+        else changed.push({ key, locale, from: f, to: t });
+      }
+    }
+    return { namespace: ns, from: a, to: b, added, removed, changed, truncated };
   }
 
   /** @param {NamespaceRow} ns @returns {ReleaseContent} */
