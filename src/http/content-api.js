@@ -97,8 +97,8 @@ export class ContentApi {
     });
     const s = this.service;
     const scoped = async (/** @type {FastifyRequest} */ request) => ApiKeyAuth.assertNamespaceScope(request);
-    const read = { preHandler: [ApiKeyAuth.require('read'), scoped] };
-    const write = { preHandler: [ApiKeyAuth.require('write'), scoped] };
+    const read = { preValidation: [ApiKeyAuth.require('read'), scoped] };
+    const write = { preValidation: [ApiKeyAuth.require('write'), scoped] };
     const p = (/** @type {FastifyRequest} */ r) => /** @type {{ ns: string, key: string, locale: string, number: string }} */ (r.params);
     const who = new Actor(this.config.actorKeys);
     const actor = (/** @type {FastifyRequest} */ r) => who.of(r);
@@ -202,7 +202,7 @@ export class ContentApi {
     });
 
     // ---- bundles for applications
-    api.get('/bundles/:ns/:locale', { config: { publicRead: true }, preHandler: [ApiKeyAuth.require('read', { allowAnonymous: true }), scoped], schema: { params: Schemas.localeParams } }, async (request, reply) => {
+    api.get('/bundles/:ns/:locale', { config: { publicRead: true }, preValidation: [ApiKeyAuth.require('read', { allowAnonymous: true }), scoped], schema: { params: Schemas.localeParams } }, async (request, reply) => {
       const { ns, locale } = p(request);
       const { body, etag } = s.bundle(ns, locale);
       reply.header('etag', etag).header('cache-control', ContentApi.BUNDLE_CACHE_CONTROL);
@@ -233,7 +233,7 @@ export class ContentApi {
   /** @param {FastifyInstance} ops */
   #registerMetrics(ops) {
     ops.addHook('onRequest', this.auth.hook);
-    ops.get('/metrics', { logLevel: 'warn', preHandler: ApiKeyAuth.require('read') }, async (_request, reply) => {
+    ops.get('/metrics', { logLevel: 'warn', preValidation: ApiKeyAuth.require('read') }, async (_request, reply) => {
       const st = this.service.stats();
       const label = (/** @type {string} */ v) => v.replace(/[\\"\n]/g, '\\$&');
       reply.type('text/plain; version=0.0.4; charset=utf-8');

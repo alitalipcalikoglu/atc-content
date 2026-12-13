@@ -68,7 +68,7 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | GET | `/v1/bundles/:ns/:locale` | read, or none when public | Published, fallback-resolved strings; `ETag`, `304`, `Cache-Control: public, max-age=60` |
 | GET | `/v1/stats` | read | Totals (namespaces, keys, locales, missing, mismatched, releases, last publish) and one row per namespace |
 
-Errors are `{ "error": { "code", "message", "details"? } }` with stable codes: `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED` (404); `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `VALIDATION_FAILED` (400); `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED` (409); `UNAUTHORIZED` (401), `FORBIDDEN` (403), `RATE_LIMITED` (429).
+Errors are `{ "error": { "code", "message", "details"? } }` with stable codes: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `NOT_FOUND` (404); `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429). A review answers 200 and lists the items it skipped with `SELF_REVIEW` or `CHANGED`. Full contract: [openapi.yaml](openapi.yaml).
 
 ### From an application
 
@@ -83,7 +83,7 @@ Keep the `ETag` and send it as `If-None-Match`; an unchanged release answers `30
 
 ## Conventions
 
-- Lists answer `{ items, nextCursor }`; pass `nextCursor` back as `cursor`. Namespaces are a complete list (`nextCursor: null`); releases page newest first. Namespace names, keys and release numbers are natural keys.
+- Lists answer `{ items, nextCursor }`; pass `nextCursor` back as `cursor`. `GET /v1/namespaces` is a complete list (`nextCursor: null`, bounded by `MAX_NAMESPACES`), a documented exception to paging; releases page newest first. Namespace names, keys and release numbers are natural keys.
 - Namespace creation, import, publish, review and rollback honour `Idempotency-Key`: a repeat with the same key (per API key and caller — the console's `X-Actor` counts — for 24 h) replays the first 2xx answer with `Idempotent-Replayed: true`; another body is `409 IDEMPOTENCY_MISMATCH`.
 
 ## Examples

@@ -37,7 +37,7 @@ Schema (`Database.MIGRATIONS[0]`):
 - `releases`: `(ns, number)` PK, `note`, `rollback_of`, `key_count`, `content` (whole namespace as
   JSON), `created_by`, `created_at`; cascades from `namespaces`.
 
-Migrations: ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
+Migrations: 2 so far (v1 the tables above, v2 the review workflow columns); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
 and `schema_migrations`; an existing database is snapshotted with `VACUUM INTO` before the first
 pending migration. A database newer than the build refuses to open. No down migrations.
 
@@ -46,7 +46,8 @@ pending migration. A database newer than the build refuses to open. No down migr
 
 ## Readiness endpoint
 `GET /ready` runs `db.ping()` (`SELECT 1`), cached for `ContentApi.READY_CACHE_MS = 10_000` ms; a
-failure returns `503 { status: 'unavailable', error }`. Read-only, safe to poll.
+failure returns `503 { status: 'unavailable', error: 'a dependency is not ready' }` and logs the cause (never
+returned: the route needs no credentials). Read-only, safe to poll.
 
 ## Graceful shutdown
 `SIGTERM`/`SIGINT` run, in order: `app.close()` (stop accepting, drain in-flight requests) →

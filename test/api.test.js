@@ -230,3 +230,14 @@ test('namespace scopes: a scoped key reaches only its namespaces; listings are f
 
 /** @param {import('fastify').FastifyInstance} app @param {string} key @param {string} name */
 const mkAs = (app, key, name) => app.inject({ method: 'POST', url: '/v1/namespaces', headers: bearer(key), payload: { name, defaultLocale: 'en', locales: [] } });
+
+test('contract: the role check runs before body validation, and an admin key does everything readwrite does', async (t) => {
+  const { app } = await buildApp({ CONTENT_API_KEYS: `console:${RW_KEY},viewer:${READ_KEY}:read,ops:${'z'.repeat(40)}:admin` });
+  t.after(() => app.close());
+  const denied = await app.inject({ method: 'POST', url: '/v1/namespaces', headers: bearer(READ_KEY), payload: { name: 'not a valid name!', defaultLocale: 'en' } });
+  assert.equal(denied.statusCode, 403, 'a read key is refused before its invalid body is looked at');
+  assert.equal(json(denied).error.code, 'FORBIDDEN');
+  const created = await app.inject({ method: 'POST', url: '/v1/namespaces', headers: bearer('z'.repeat(40)), payload: { name: 'web', defaultLocale: 'en' } });
+  assert.equal(created.statusCode, 201);
+  assert.equal((await app.inject({ url: '/v1/namespaces', headers: bearer('z'.repeat(40)) })).statusCode, 200);
+});

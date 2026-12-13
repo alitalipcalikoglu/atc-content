@@ -39,7 +39,8 @@ export class ApiKeyAuth {
   }
 
   /**
-   * Route-level guard on role. `allowAnonymous` lets requests the hook passed without a key through.
+   * Route-level guard on role, registered as `preValidation` so a key without the role gets 403 before the body
+   * is validated. `allowAnonymous` lets requests the hook passed without a key through.
    * @param {'read'|'write'} need
    * @param {{ allowAnonymous?: boolean }} [opts]
    */

@@ -2,7 +2,7 @@
  * Shared JSDoc typedefs for the content service. No runtime exports.
  */
 
-/** @typedef {'read'|'write'|'readwrite'} KeyRole */
+/** @typedef {'read'|'write'|'readwrite'|'admin'} KeyRole */
 
 /**
  * @typedef {object} ApiKey

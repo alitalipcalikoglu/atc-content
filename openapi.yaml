@@ -866,7 +866,16 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string }
+            code:
+              type: string
+              description: >-
+                Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`,
+                `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400);
+                `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`,
+                `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `NOT_FOUND` (unknown route, 404); `NAMESPACE_EXISTS`,
+                `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`,
+                `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429). Review results list skipped items with
+                `SELF_REVIEW` or `CHANGED` inside a 200 body, not as errors.
             message: { type: string }
             details: {}
     Namespace:

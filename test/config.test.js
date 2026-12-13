@@ -19,7 +19,10 @@ test('Config: rejects bad input', () => {
   const bad = (/** @type {Record<string,string>} */ o, /** @type {RegExp} */ re) => assert.throws(() => Config.fromEnv(testEnv(o)), (e) => e instanceof ConfigError && re.test(e.message));
   bad({ CONTENT_API_KEYS: '' }, /CONTENT_API_KEYS is required/);
   bad({ CONTENT_API_KEYS: 'a:short' }, /at least 32/);
-  bad({ CONTENT_API_KEYS: `a:${'a'.repeat(40)}:owner` }, /read, write or readwrite/);
+  bad({ CONTENT_API_KEYS: `a:${'a'.repeat(40)}:owner` }, /must be one of/);
+  bad({ PORT: '0', ALLOW_EPHEMERAL_PORT: '' }, /ALLOW_EPHEMERAL_PORT/);
+  bad({ WEBHOOK_OUT_URL: 'http://h:3009', WEBHOOK_OUT_API_KEY: 'k', ALLOW_INSECURE_URLS: '' }, /ALLOW_INSECURE_URLS/);
+  assert.deepEqual(Config.fromEnv(testEnv({ CONTENT_API_KEYS: `ops:${'z'.repeat(40)}:admin` })).apiKeys.map((k) => k.role), ['admin'], 'admin is a role');
   bad({ CONTENT_API_KEYS: `a:${'a'.repeat(40)}:read:Bad_NS` }, /invalid namespace/);
   bad({ CONTENT_API_KEYS: `a:${'a'.repeat(40)}:read:web:more` }, /id:secret\[:role/);
   bad({ CONTENT_API_KEYS: `a:${'a'.repeat(40)},b:${'a'.repeat(40)}` }, /unique/);

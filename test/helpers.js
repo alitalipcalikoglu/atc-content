@@ -14,6 +14,8 @@ export const WRITE_KEY = 'w'.repeat(40);
 export function testEnv(overrides = {}) {
   return {
     PORT: '0',
+    ALLOW_EPHEMERAL_PORT: 'true',
+    ALLOW_INSECURE_URLS: 'true',
     CONTENT_API_KEYS: `console:${RW_KEY},web-app:${READ_KEY}:read,translator:${WRITE_KEY}:write`,
     DB_PATH: ':memory:',
     LOG_LEVEL: 'silent',
