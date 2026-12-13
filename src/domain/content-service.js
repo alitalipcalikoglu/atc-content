@@ -409,6 +409,31 @@ export class ContentService {
     });
   }
 
+  /**
+   * Ask someone to review one value (`assignee: null` clears it). The value's last writer cannot be
+   * assigned: they could never approve it.
+   * @param {string} ns @param {string} id `<key>:<locale>` @param {string|null} assignee @param {string} actor
+   */
+  assignReview(ns, id, assignee, actor) {
+    const { key, locale: raw } = ContentService.reviewId(id);
+    return this.db.transaction(() => {
+      this.namespace(ns);
+      let locale;
+      try { locale = Locales.canonical(raw); } catch { throw new ContentError('REVIEW_NOT_FOUND', `review "${id}" does not exist in "${ns}"`); }
+      const t = this.content.translation(ns, key, locale);
+      if (!t) throw new ContentError('REVIEW_NOT_FOUND', `review "${id}" does not exist in "${ns}"`);
+      if (assignee !== null && assignee === t.updated_by) throw new ContentError('INVALID_VALUE', `${assignee} wrote this value and cannot review it; assign someone else`);
+      this.content.assign(ns, key, locale, { assignee, by: actor, at: this.clock() });
+      return /** @type {import('../types.js').TranslationRow} */ (this.content.translation(ns, key, locale));
+    });
+  }
+
+  /** Split a review id `<key>:<locale>` (the locale is not canonicalised here). @param {string} id */
+  static reviewId(id) {
+    const at = id.lastIndexOf(':');
+    return { key: id.slice(0, at), locale: id.slice(at + 1) };
+  }
+
   // ---- import / export
 
   /**

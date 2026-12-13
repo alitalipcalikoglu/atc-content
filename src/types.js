@@ -41,6 +41,7 @@
  * @property {boolean} publicBundles   Serve `GET /v1/bundles/*` without a key.
  * @property {number} rateLimitMax
  * @property {Limits} limits
+ * @property {'write'|'readwrite'|'admin'} reviewerRole  Minimum key role that may approve values.
  */
 
 /**
@@ -86,6 +87,9 @@
  * @property {string|null} reviewed_by
  * @property {number|null} reviewed_at
  * @property {string|null} review_note
+ * @property {string|null} assignee      Person asked to review the value.
+ * @property {string|null} assigned_by
+ * @property {number|null} assigned_at
  */
 
 /** @typedef {'edit'|'import'|'remove'|'restore'|'mt'} HistoryReason */

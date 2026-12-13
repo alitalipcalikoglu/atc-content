@@ -4,6 +4,8 @@ import Fastify from 'fastify';
 import { AuditClient } from '@atc-web/atc-service-core/audit';
 import { createErrorHandler, registerInfo, registerOpenApi, registerProbes, registerRequestContext, requestOptions } from '@atc-web/atc-service-core/fastify';
 import { Idempotency } from '@atc-web/atc-service-core/idempotency';
+import { Cursor } from '@atc-web/atc-service-core/pagination';
+import { ContentService } from '../domain/content-service.js';
 import { ContentError } from '../domain/errors.js';
 import { Actor } from './actor.js';
 import { Cursors } from './cursors.js';
@@ -13,7 +15,6 @@ import { Views } from './views.js';
 import { AuditMetrics } from '../audit-metrics.js';
 
 /** @typedef {import('../config.js').Config} Config */
-/** @typedef {import('../domain/content-service.js').ContentService} ContentService */
 /** @typedef {import('fastify').FastifyInstance} FastifyInstance */
 /** @typedef {import('fastify').FastifyRequest} FastifyRequest */
 
@@ -217,7 +218,30 @@ export class ContentApi {
       return reply.code(201).send({ release: Views.release(row) });
     });
 
-    api.post('/namespaces/:ns/review', { config: { idempotent: true, audit: AuditClient.route('atc-content.value.review', nsTarget, (r, b) => ({ decision: /** @type {any} */ (r.body)?.decision, updated: b?.updated, skipped: b?.skipped?.length })) }, ...write, schema: { params: Schemas.nsParams, body: Schemas.review } }, async (request) => s.review(p(request).ns, /** @type {any} */ (request.body), actor(request)));
+    // Approving needs REVIEWER_ROLE; checked with the other role guards, before the body is validated.
+    const reviewer = async (/** @type {FastifyRequest} */ request) => {
+      if (/** @type {{ decision?: unknown }|null} */ (request.body)?.decision === 'approve' && !ApiKeyAuth.atLeast(request.apiKey?.role, this.config.reviewerRole)) {
+        throw new ContentError('FORBIDDEN', `approving needs a key with the ${this.config.reviewerRole} role or above`);
+      }
+    };
+    api.post('/namespaces/:ns/review', { config: { idempotent: true, audit: AuditClient.route('atc-content.value.review', nsTarget, (r, b) => ({ decision: /** @type {any} */ (r.body)?.decision, updated: b?.updated, skipped: b?.skipped?.length })) }, preValidation: [...write.preValidation, reviewer], schema: { params: Schemas.nsParams, body: Schemas.review } }, async (request) => s.review(p(request).ns, /** @type {any} */ (request.body), actor(request)));
+
+    api.patch('/namespaces/:ns/reviews/:id', { config: { audit: AuditClient.route('atc-content.review.assign', (r) => ({ type: 'key', id: `${p(r).ns}/${ContentService.reviewId(/** @type {{ id: string }} */ (r.params).id).key}` }), (r) => ({ locale: ContentService.reviewId(/** @type {{ id: string }} */ (r.params).id).locale, assignee: /** @type {{ assignee: string|null }} */ (r.body).assignee })) }, ...write, schema: { params: Schemas.reviewParams, body: Schemas.assignReview } }, async (request) => {
+      const row = s.assignReview(p(request).ns, /** @type {{ id: string }} */ (request.params).id, /** @type {{ assignee: string|null }} */ (request.body).assignee, actor(request));
+      return { review: Views.review(row) };
+    });
+
+    api.get('/reviews', { ...read, schema: { querystring: Schemas.reviewsQuery } }, async (request) => {
+      const q = /** @type {{ assignee?: string, state?: string, namespace?: string, limit?: string, cursor?: string }} */ (request.query);
+      const scopes = request.apiKey?.scopes ?? null;
+      if (q.namespace && scopes && !scopes.includes(q.namespace)) throw new ContentError('FORBIDDEN', `this API key has no access to namespace "${q.namespace}"`);
+      const limit = q.limit ? Number(q.limit) : 50;
+      const after = Cursors.decode(q.cursor, ContentApi.isReviewPosition);
+      const rows = this.content.reviews({ assignee: q.assignee, state: q.state, namespace: q.namespace, only: scopes, after, limit: limit + 1 });
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return { items: page.map(Views.review), nextCursor: rows.length > limit && last ? Cursor.encode({ ns: last.ns, key: last.key, locale: last.locale }) : null };
+    });
 
     api.post('/namespaces/:ns/rollback', { config: { idempotent: true, audit: AuditClient.route('atc-content.release.rollback', nsTarget, (r, b) => ({ release: b.release.number, rollbackOf: b.release.rollbackOf, restoreDraft: /** @type {any} */ (r.body)?.restoreDraft === true })) }, ...write, schema: { params: Schemas.nsParams, body: Schemas.rollback } }, async (request, reply) => {
       const row = s.rollback(p(request).ns, /** @type {any} */ (request.body), actor(request));
@@ -255,6 +279,11 @@ export class ContentApi {
       if (request.apiKey?.scopes) throw new ContentError('FORBIDDEN', 'the totals need a key without namespace scopes');
       return s.stats();
     });
+  }
+
+  /** @param {Record<string, unknown>} p @returns {p is { ns: string, key: string, locale: string }} */
+  static isReviewPosition(p) {
+    return typeof p.ns === 'string' && typeof p.key === 'string' && typeof p.locale === 'string';
   }
 
   /**

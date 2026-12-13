@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { AuditClient } from '@atc-web/atc-service-core/audit';
+import { Config, ConfigError } from '../src/config.js';
+import { ContentError } from '../src/domain/errors.js';
+import { ApiKeyAuth } from '../src/http/api-key-auth.js';
+import { READ_KEY, RW_KEY, WRITE_KEY, bearer, buildApp, testEnv, testService, tickingClock } from './helpers.js';
+
+/** @param {string} code */
+const fails = (code) => (/** @type {unknown} */ e) => e instanceof ContentError && e.code === code;
+
+test('REVIEWER_ROLE: default readwrite, validated, ranked read < write < readwrite < admin', () => {
+  assert.equal(Config.fromEnv(testEnv()).reviewerRole, 'readwrite');
+  assert.equal(Config.fromEnv(testEnv({ REVIEWER_ROLE: 'admin' })).reviewerRole, 'admin');
+  assert.throws(() => Config.fromEnv(testEnv({ REVIEWER_ROLE: 'read' })), (e) => e instanceof ConfigError && /REVIEWER_ROLE/.test(e.message));
+  assert.deepEqual(['read', 'write', 'readwrite', 'admin'].map((r) => ApiKeyAuth.atLeast(r, 'readwrite')), [false, false, true, true]);
+  assert.equal(ApiKeyAuth.atLeast(undefined, 'write'), false);
+  assert.equal(ApiKeyAuth.atLeast('owner', 'write'), false);
+});
+
+test('assignReview: assign, clear, the writer cannot be assigned, survives a value change', () => {
+  const { service, content } = testService(undefined, tickingClock());
+  service.createNamespace({ name: 'web', defaultLocale: 'en', locales: [{ locale: 'tr-CY' }] }, 'x');
+  service.upsertKey('web', 'k', { values: { en: 'K' } }, 'dev');
+  service.upsertKey('web', 'k', { values: { 'tr-CY': 'K tr' } }, 'translator');
+  const row = service.assignReview('web', 'k:tr-cy', 'lead', 'pm');
+  assert.deepEqual([row.locale, row.assignee, row.assigned_by, typeof row.assigned_at], ['tr-CY', 'lead', 'pm', 'number'], 'the locale in the id is canonicalised');
+  assert.throws(() => service.assignReview('web', 'k:tr-CY', 'translator', 'pm'), fails('INVALID_VALUE'));
+  assert.throws(() => service.assignReview('web', 'nope:en', 'lead', 'pm'), fails('REVIEW_NOT_FOUND'));
+  assert.throws(() => service.assignReview('web', 'k:xx-yy-zz', 'lead', 'pm'), fails('REVIEW_NOT_FOUND'));
+  service.upsertKey('web', 'k', { values: { 'tr-CY': 'K tr 2' } }, 'translator');
+  assert.deepEqual([content.translation('web', 'k', 'tr-CY')?.review, content.translation('web', 'k', 'tr-CY')?.assignee], ['pending', 'lead'], 'a change resets the review, not the assignment');
+  const cleared = service.assignReview('web', 'k:tr-CY', null, 'pm');
+  assert.deepEqual([cleared.assignee, cleared.assigned_by, cleared.assigned_at], [null, null, null]);
+});
+
+test('API: PATCH .../reviews/:id and GET /v1/reviews across namespaces with scopes and cursor', async (t) => {
+  const SCOPED = 's'.repeat(40);
+  const audit = new AuditClient({ target: { url: 'http://audit.test', apiKey: 'a'.repeat(40) }, logger: { warn() {}, error() {} }, fetch: async () => new Response('{}', { status: 200 }) });
+  const { app } = await buildApp({ CONTENT_API_KEYS: `console:${RW_KEY},viewer:${READ_KEY}:read,translator:${WRITE_KEY}:write,site:${SCOPED}:read:shop`, ACTOR_KEYS: 'console' }, { audit });
+  t.after(() => app.close());
+  const pm = { ...bearer(RW_KEY), 'x-actor': 'pm' };
+  for (const ns of ['shop', 'web']) {
+    await app.inject({ method: 'POST', url: '/v1/namespaces', headers: pm, payload: { name: ns, defaultLocale: 'en', locales: [{ locale: 'tr' }] } });
+    await app.inject({ method: 'PUT', url: `/v1/namespaces/${ns}/keys/a`, headers: pm, payload: { values: { en: 'A' } } });
+    await app.inject({ method: 'PUT', url: `/v1/namespaces/${ns}/keys/a`, headers: bearer(WRITE_KEY), payload: { values: { tr: 'A tr' } } });
+  }
+  let res = await app.inject({ method: 'PATCH', url: '/v1/namespaces/web/reviews/a:tr', headers: pm, payload: { assignee: 'lead.ayse' } });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.deepEqual([res.json().review.id, res.json().review.assignee, res.json().review.assignedBy, res.json().review.state], ['a:tr', 'lead.ayse', 'pm', 'pending']);
+  assert.deepEqual([audit.buffer.at(-1)?.action, audit.buffer.at(-1)?.target, audit.buffer.at(-1)?.meta], ['atc-content.review.assign', { type: 'key', id: 'web/a' }, { locale: 'tr', assignee: 'lead.ayse', via: 'console' }]);
+  await app.inject({ method: 'PATCH', url: '/v1/namespaces/shop/reviews/a:tr', headers: pm, payload: { assignee: 'lead.ayse' } });
+  await app.inject({ method: 'PATCH', url: '/v1/namespaces/shop/reviews/a:en', headers: pm, payload: { assignee: 'other' } });
+  assert.equal((await app.inject({ method: 'PATCH', url: '/v1/namespaces/web/reviews/a:tr', headers: pm, payload: { assignee: 'translator' } })).json().error.code, 'INVALID_VALUE');
+  assert.equal((await app.inject({ method: 'PATCH', url: '/v1/namespaces/web/reviews/a:de', headers: pm, payload: { assignee: 'x' } })).json().error.code, 'REVIEW_NOT_FOUND');
+  assert.equal((await app.inject({ method: 'PATCH', url: '/v1/namespaces/web/reviews/a', headers: pm, payload: { assignee: 'x' } })).json().error.code, 'VALIDATION_FAILED');
+  assert.equal((await app.inject({ method: 'PATCH', url: '/v1/namespaces/web/reviews/a:tr', headers: bearer(READ_KEY), payload: { assignee: 'x' } })).statusCode, 403);
+
+  res = await app.inject({ url: '/v1/reviews?assignee=lead.ayse&state=pending&limit=1', headers: bearer(READ_KEY) });
+  assert.deepEqual(res.json().items.map((/** @type {any} */ r) => `${r.namespace}/${r.id}`), ['shop/a:tr']);
+  res = await app.inject({ url: `/v1/reviews?assignee=lead.ayse&state=pending&limit=1&cursor=${res.json().nextCursor}`, headers: bearer(READ_KEY) });
+  assert.deepEqual([res.json().items.map((/** @type {any} */ r) => `${r.namespace}/${r.id}`), res.json().nextCursor], [['web/a:tr'], null]);
+  assert.deepEqual((await app.inject({ url: '/v1/reviews?state=pending&namespace=shop', headers: bearer(READ_KEY) })).json().items.map((/** @type {any} */ r) => r.id), ['a:en', 'a:tr']);
+  assert.deepEqual((await app.inject({ url: '/v1/reviews?assignee=lead.ayse', headers: bearer(SCOPED) })).json().items.map((/** @type {any} */ r) => r.namespace), ['shop'], 'a scoped key only sees its namespaces');
+  assert.equal((await app.inject({ url: '/v1/reviews?namespace=web', headers: bearer(SCOPED) })).statusCode, 403);
+  assert.equal((await app.inject({ url: '/v1/reviews?cursor=eyJucyI6MX0', headers: bearer(READ_KEY) })).json().error.code, 'INVALID_CURSOR');
+  assert.equal((await app.inject({ url: '/v1/reviews?state=done', headers: bearer(READ_KEY) })).json().error.code, 'VALIDATION_FAILED');
+  assert.equal((await app.inject({ url: '/v1/namespaces/web/keys/a', headers: bearer(READ_KEY) })).json().key.review.tr.assignee, 'lead.ayse');
+
+  // Four eyes still apply to the assignee: the translator cannot approve their own value even with the role.
+  const self = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: { ...bearer(RW_KEY), 'x-actor': 'translator' }, payload: { decision: 'approve', items: [{ key: 'a', locale: 'tr' }] } });
+  assert.equal(self.json().skipped[0].code, 'SELF_REVIEW');
+  const denied = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: bearer(WRITE_KEY), payload: { decision: 'approve', items: 'not even valid' } });
+  assert.deepEqual([denied.statusCode, denied.json().error.code], [403, 'FORBIDDEN'], 'the reviewer-role check runs before body validation');
+  const reject = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: bearer(WRITE_KEY), payload: { decision: 'reject', items: [{ key: 'a', locale: 'en' }] } });
+  assert.equal(reject.json().updated, 1, 'rejecting needs only the write role');
+});

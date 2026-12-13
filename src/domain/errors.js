@@ -23,6 +23,7 @@ export class ContentError extends Error {
     INVALID_CURSOR: 400,
     FORBIDDEN: 403,
     COMMENT_NOT_FOUND: 404,
+    REVIEW_NOT_FOUND: 404,
   };
 
   /**

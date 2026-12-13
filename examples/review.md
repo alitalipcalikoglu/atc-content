@@ -44,6 +44,36 @@ Skipped items and why:
 
 Rejecting works the same way with `"decision": "reject"`; put the reason in `note`. Any edit afterwards sets the value back to `pending`.
 
+## Who may approve
+
+Approving needs a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; `write`, `readwrite` or `admin`). A translator's `write` key can edit and reject but gets `403 FORBIDDEN` on `"decision": "approve"`. The check runs before the body is looked at. Set `REVIEWER_ROLE=write` to let every write-capable key approve, or `admin` to keep approval to admin keys.
+
+The four-eyes rule holds whatever the role: the value's last writer (key id, or the `X-Actor` person) is skipped with `SELF_REVIEW`.
+
+## Assign reviews
+
+A review item is one value, identified as `<key>:<locale>` (`checkout.pay:tr`). Ask someone to review it:
+
+```bash
+ccurl -X PATCH $CONTENT/v1/namespaces/web/reviews/checkout.pay:tr -d '{"assignee":"lead.ayse"}'
+```
+
+```json
+{ "review": { "id": "checkout.pay:tr", "namespace": "web", "key": "checkout.pay", "locale": "tr", "state": "pending",
+  "assignee": "lead.ayse", "assignedBy": "pm.can", "assignedAt": "2026-11-03T09:00:00.000Z",
+  "updatedBy": "translator", "updatedAt": "2026-11-02T17:40:00.000Z", "reviewedBy": null, "reviewedAt": null, "note": null } }
+```
+
+`{"assignee": null}` clears it. The value's writer cannot be assigned (`400 INVALID_VALUE`): they could never approve it. The assignment stays when the value changes (the state goes back to `pending`, the same person is still asked); a rollback with `restoreDraft` clears it, since restored values come back approved.
+
+Each reviewer's queue, across namespaces:
+
+```bash
+ccurl "$CONTENT/v1/reviews?assignee=lead.ayse&state=pending&limit=50"
+```
+
+`{ items: [review, …], nextCursor }`, ordered by namespace, key and locale; filter with `assignee`, `state` and `namespace`. A key scoped to some namespaces only sees those (and `403` when it asks for another one by `namespace`). Assigning is a hint: anyone with the reviewer role may still approve, and the assignee needs that role too.
+
 ## Require approval before publishing
 
 ```

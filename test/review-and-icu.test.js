@@ -83,6 +83,12 @@ test('API: without PUBLISH_REQUIRES_REVIEW, review is informational', async () =
   await app.inject({ method: 'POST', url: '/v1/namespaces', headers: h, payload: { name: 'web', defaultLocale: 'en' } });
   await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/a', headers: h, payload: { values: { en: 'A' } } });
   assert.equal((await app.inject({ method: 'POST', url: '/v1/namespaces/web/publish', headers: h, payload: {} })).statusCode, 201);
-  assert.equal((await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: bearer(WRITE_KEY), payload: { decision: 'approve', items: [{ key: 'a', locale: 'en' }] } })).json().updated, 1);
+  const denied = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: bearer(WRITE_KEY), payload: { decision: 'approve', items: [{ key: 'a', locale: 'en' }] } });
+  assert.deepEqual([denied.statusCode, denied.json().error.code], [403, 'FORBIDDEN'], 'REVIEWER_ROLE defaults to readwrite: a write-only key cannot approve');
   await app.close();
+  const { app: open } = await buildApp({ REVIEWER_ROLE: 'write' });
+  await open.inject({ method: 'POST', url: '/v1/namespaces', headers: h, payload: { name: 'web', defaultLocale: 'en' } });
+  await open.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/a', headers: h, payload: { values: { en: 'A' } } });
+  assert.equal((await open.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: bearer(WRITE_KEY), payload: { decision: 'approve', items: [{ key: 'a', locale: 'en' }] } })).json().updated, 1);
+  await open.close();
 });

@@ -38,6 +38,14 @@ export class ApiKeyAuth {
     if (ns !== undefined && !scopes.includes(ns)) throw new ContentError('FORBIDDEN', `this API key has no access to namespace "${ns}"`);
   }
 
+  /** Role order for minimum-role settings (`REVIEWER_ROLE`): `read` < `write` < `readwrite` < `admin`. */
+  static RANK = Object.freeze({ read: 0, write: 1, readwrite: 2, admin: 3 });
+
+  /** @param {string|undefined} role @param {keyof typeof ApiKeyAuth.RANK} min */
+  static atLeast(role, min) {
+    return role !== undefined && role in ApiKeyAuth.RANK && ApiKeyAuth.RANK[/** @type {keyof typeof ApiKeyAuth.RANK} */ (role)] >= ApiKeyAuth.RANK[min];
+  }
+
   /**
    * Route-level guard on role, registered as `preValidation` so a key without the role gets 403 before the body
    * is validated. `allowAnonymous` lets requests the hook passed without a key through.

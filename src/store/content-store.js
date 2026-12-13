@@ -9,7 +9,7 @@
 /** Persistence for the draft: namespaces, their locales, keys and per-locale values. */
 export class ContentStore {
   static NS = 'name, default_locale, description, created_by, created_at, updated_at, draft_updated_at, draft_version, published_version';
-  static TR = 'ns, key, locale, value, placeholders, updated_by, updated_at, review, reviewed_by, reviewed_at, review_note';
+  static TR = 'ns, key, locale, value, placeholders, updated_by, updated_at, review, reviewed_by, reviewed_at, review_note, assignee, assigned_by, assigned_at';
 
   /** @param {Database} db */
   constructor(db) {
@@ -37,6 +37,7 @@ export class ContentStore {
       upsertTr: db.prepare(`INSERT INTO translations (ns, key, locale, value, placeholders, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(ns, key, locale) DO UPDATE SET value = excluded.value, placeholders = excluded.placeholders, updated_by = excluded.updated_by, updated_at = excluded.updated_at,
           review = 'pending', reviewed_by = NULL, reviewed_at = NULL, review_note = NULL`),
+      assign: db.prepare('UPDATE translations SET assignee = ?, assigned_by = ?, assigned_at = ? WHERE ns = ? AND key = ? AND locale = ?'),
       setReview: db.prepare('UPDATE translations SET review = ?, reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE ns = ? AND key = ? AND locale = ?'),
       reviewCounts: db.prepare('SELECT locale, review, COUNT(*) AS n FROM translations WHERE ns = ? GROUP BY locale, review'),
       unapproved: db.prepare("SELECT key, locale, review FROM translations WHERE ns = ? AND review <> 'approved' ORDER BY key, locale"),
@@ -203,7 +204,7 @@ export class ContentStore {
     return /** @type {KeyRow[]} */ (this.db.prepare(`SELECT k.ns, k.key, k.description, k.created_at, k.updated_at FROM keys k WHERE ${where.join(' AND ')} ORDER BY k.key LIMIT ?`).all(...args));
   }
 
-  /** Insert or change a value; a change resets its review to pending. @param {Omit<TranslationRow, 'review'|'reviewed_by'|'reviewed_at'|'review_note'>} t */
+  /** Insert or change a value; a change resets its review to pending. @param {Omit<TranslationRow, 'review'|'reviewed_by'|'reviewed_at'|'review_note'|'assignee'|'assigned_by'|'assigned_at'>} t */
   upsertTranslation(t) {
     this.stmt.upsertTr.run(t.ns, t.key, t.locale, t.value, t.placeholders, t.updated_by, t.updated_at);
   }
@@ -301,6 +302,30 @@ export class ContentStore {
   /** @param {string} ns @param {string} key @param {string} locale @param {{ review: 'approved'|'rejected', by: string, at: number, note: string|null }} r */
   setReview(ns, key, locale, r) {
     this.stmt.setReview.run(r.review, r.by, r.at, r.note, ns, key, locale);
+  }
+
+  /** @param {string} ns @param {string} key @param {string} locale @param {{ assignee: string|null, by: string, at: number }} a */
+  assign(ns, key, locale, a) {
+    this.stmt.assign.run(a.assignee, a.assignee === null ? null : a.by, a.assignee === null ? null : a.at, ns, key, locale);
+  }
+
+  /**
+   * Values across namespaces in review order (namespace, key, locale), filtered by assignee, state and namespaces.
+   * @param {{ assignee?: string, state?: string, namespace?: string, only: string[]|null, after?: { ns: string, key: string, locale: string }, limit: number }} q
+   * @returns {TranslationRow[]}
+   */
+  reviews({ assignee, state, namespace, only, after, limit }) {
+    if (only && only.length === 0) return [];
+    const where = ['1 = 1'];
+    /** @type {(string|number)[]} */
+    const args = [];
+    if (assignee) { where.push('assignee = ?'); args.push(assignee); }
+    if (state) { where.push('review = ?'); args.push(state); }
+    if (namespace) { where.push('ns = ?'); args.push(namespace); }
+    if (only) { where.push(`ns IN (${only.map(() => '?').join(', ')})`); args.push(...only); }
+    if (after) { where.push('(ns, key, locale) > (?, ?, ?)'); args.push(after.ns, after.key, after.locale); }
+    args.push(limit);
+    return /** @type {TranslationRow[]} */ (this.db.prepare(`SELECT ${ContentStore.TR} FROM translations WHERE ${where.join(' AND ')} ORDER BY ns, key, locale LIMIT ?`).all(...args));
   }
 
   /** @param {string} ns @returns {Record<string, { pending: number, approved: number, rejected: number }>} by locale */

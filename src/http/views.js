@@ -38,8 +38,18 @@ export class Views {
       values: Object.fromEntries(values.map((t) => [t.locale, t.value])),
       mismatched: def ? values.filter((t) => t.locale !== defaultLocale && t.placeholders !== def.placeholders).map((t) => t.locale) : values.map((t) => t.locale),
       updatedBy: Object.fromEntries(values.map((t) => [t.locale, t.updated_by])),
-      review: Object.fromEntries(values.map((t) => [t.locale, { state: t.review, by: t.reviewed_by, at: t.reviewed_at === null ? null : Views.iso(t.reviewed_at), note: t.review_note }])),
+      review: Object.fromEntries(values.map((t) => [t.locale, { state: t.review, by: t.reviewed_by, at: t.reviewed_at === null ? null : Views.iso(t.reviewed_at), note: t.review_note, assignee: t.assignee }])),
       createdAt: Views.iso(k.created_at), updatedAt: Views.iso(Math.max(k.updated_at, ...values.map((t) => t.updated_at))),
+    };
+  }
+
+  /** A value seen as a review item; `id` is `<key>:<locale>`. @param {TranslationRow} t */
+  static review(t) {
+    return {
+      id: `${t.key}:${t.locale}`, namespace: t.ns, key: t.key, locale: t.locale, state: t.review,
+      assignee: t.assignee, assignedBy: t.assigned_by, assignedAt: t.assigned_at === null ? null : Views.iso(t.assigned_at),
+      updatedBy: t.updated_by, updatedAt: Views.iso(t.updated_at),
+      reviewedBy: t.reviewed_by, reviewedAt: t.reviewed_at === null ? null : Views.iso(t.reviewed_at), note: t.review_note,
     };
   }
 

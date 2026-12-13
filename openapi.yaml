@@ -617,7 +617,9 @@ paths:
         Each item is handled on its own and reported in `skipped` when refused: `SELF_REVIEW` (the
         reviewer wrote the value; actors are compared, so the console's `X-Actor` names count),
         `CHANGED` (`value` was given and the draft value differs now), `NOT_FOUND`, `INVALID_LOCALE`.
-        Any later change to a value puts it back to `pending`.
+        Any later change to a value puts it back to `pending`. `decision: approve` needs a key whose
+        role is at least `REVIEWER_ROLE` (default `readwrite`; order read < write < readwrite < admin),
+        checked before the body is validated (`403 FORBIDDEN`); `reject` needs `write`.
       tags: [keys]
       requestBody:
         required: true
@@ -661,6 +663,72 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/namespaces/{ns}/reviews/{id}:
+    parameters:
+      - $ref: "#/components/parameters/NsParam"
+      - { name: id, in: path, required: true, description: "`<key>:<locale>`, e.g. `checkout.pay:tr`.", schema: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{0,127}:[A-Za-z0-9-]{2,35}$" } }
+    patch:
+      operationId: atc-content.reviews.assign
+      summary: Assign (or unassign) the review of one value
+      description: >
+        `assignee: null` clears the assignment. The value's last writer cannot be assigned
+        (`400 INVALID_VALUE`). The assignment survives value changes; the review state still goes
+        back to `pending` on every change.
+      tags: [keys]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [assignee]
+              properties:
+                assignee: { anyOf: [{ type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$" }, { type: "null" }] }
+      responses:
+        "200":
+          description: The review item.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [review]
+                properties:
+                  review: { $ref: "#/components/schemas/ReviewItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/reviews:
+    get:
+      operationId: atc-content.reviews.list
+      summary: Review items across namespaces
+      description: >
+        Every draft value as a review item, ordered by namespace, key and locale. A namespace-scoped
+        key only sees its namespaces; naming another in `namespace` is `403`.
+      tags: [keys]
+      parameters:
+        - { name: assignee, in: query, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$" } }
+        - { name: state, in: query, schema: { type: string, enum: [pending, approved, rejected] } }
+        - { name: namespace, in: query, schema: { $ref: "#/components/schemas/NamespaceName" } }
+        - { name: limit, in: query, schema: { type: string, pattern: "^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$" }, description: Default 50, max 200. }
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/ReviewItem" } }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v1/namespaces/{ns}/publish:
     parameters:
@@ -879,7 +947,8 @@ components:
       scheme: bearer
       description: >
         `Authorization: Bearer <secret>`. Keys are configured as `id:secret[:role]` via
-        `CONTENT_API_KEYS`. `role` is `read`, `write`, or `readwrite` (default; satisfies both).
+        `CONTENT_API_KEYS`. `role` is `read`, `write`, `readwrite` (default; satisfies both) or `admin`
+        (everything readwrite does, plus deleting anyone's comment).
 
   parameters:
     IdempotencyKeyHeader:
@@ -931,7 +1000,7 @@ components:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
           example: { error: { code: FORBIDDEN, message: "this API key has no write access" } }
     NotFound:
-      description: "`NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED` or `COMMENT_NOT_FOUND`."
+      description: "`NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND` or `REVIEW_NOT_FOUND`."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -999,7 +1068,7 @@ components:
                 Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`,
                 `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400);
                 `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`,
-                `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `NAMESPACE_EXISTS`,
+                `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND`, `REVIEW_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `NAMESPACE_EXISTS`,
                 `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`,
                 `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429). Review results list skipped items with
                 `SELF_REVIEW` or `CHANGED` inside a 200 body, not as errors.
@@ -1051,8 +1120,26 @@ components:
               by: { type: [string, "null"] }
               at: { type: [string, "null"], format: date-time }
               note: { type: [string, "null"] }
+              assignee: { type: [string, "null"] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    ReviewItem:
+      type: object
+      required: [id, namespace, key, locale, state, assignee, assignedBy, assignedAt, updatedBy, updatedAt, reviewedBy, reviewedAt, note]
+      properties:
+        id: { type: string, description: "`<key>:<locale>`" }
+        namespace: { type: string }
+        key: { type: string }
+        locale: { type: string }
+        state: { type: string, enum: [pending, approved, rejected] }
+        assignee: { type: [string, "null"] }
+        assignedBy: { type: [string, "null"] }
+        assignedAt: { type: [string, "null"], format: date-time }
+        updatedBy: { type: string }
+        updatedAt: { type: string, format: date-time }
+        reviewedBy: { type: [string, "null"] }
+        reviewedAt: { type: [string, "null"], format: date-time }
+        note: { type: [string, "null"] }
     Comment:
       type: object
       required: [id, author, text, mediaId, createdAt]

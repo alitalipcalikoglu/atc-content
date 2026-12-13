@@ -29,6 +29,7 @@ export class Config {
     this.publicBundles = v.publicBundles;
     this.rateLimitMax = v.rateLimitMax;
     this.limits = Object.freeze({ ...v.limits });
+    this.reviewerRole = v.reviewerRole;
     Object.freeze(this);
   }
 
@@ -76,6 +77,7 @@ export class Config {
       actorKeys: Config.#actorKeys(r, apiKeys),
       publicBundles: r.boolean('CONTENT_PUBLIC_BUNDLES', false),
       rateLimitMax: r.integer('RATE_LIMIT_MAX', 1_200, { min: 1 }),
+      reviewerRole: r.enum('REVIEWER_ROLE', /** @type {const} */ (['write', 'readwrite', 'admin']), 'readwrite'),
       limits: {
         maxValueLength: r.integer('MAX_VALUE_LENGTH', 4_096, { min: 16, max: 1_000_000 }),
         maxKeysPerNamespace: r.integer('MAX_KEYS_PER_NAMESPACE', 20_000, { min: 1 }),

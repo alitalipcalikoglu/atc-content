@@ -102,5 +102,13 @@ export class Database extends CoreDatabase {
     );
     CREATE INDEX key_comments_key ON key_comments (ns, key, id);
     `,
+    `
+    -- Review assignment: who is asked to review a value. Kept when the value changes (the review goes
+    -- back to pending, still assigned); listed across namespaces by GET /v1/reviews.
+    ALTER TABLE translations ADD COLUMN assignee TEXT;
+    ALTER TABLE translations ADD COLUMN assigned_by TEXT;
+    ALTER TABLE translations ADD COLUMN assigned_at INTEGER;
+    CREATE INDEX translations_assignee ON translations (assignee, review, ns, key, locale);
+    `,
   ];
 }

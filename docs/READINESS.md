@@ -44,7 +44,10 @@ Schema (`Database.MIGRATIONS[0]`):
 - `key_comments`: `id` (autoincrement PK), `ns` (cascades from `namespaces`), `key`, `author`, `text`,
   `media_id` (atc-media id, never fetched), `created_at`; index `(ns, key, id)`. At most 1 000 per key.
 
-Migrations: 4 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
+- `translations` review assignment (v5): `assignee`, `assigned_by`, `assigned_at`; index
+  `(assignee, review, ns, key, locale)` for `GET /v1/reviews`.
+
+Migrations: 5 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`, v5 review assignment); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
 and `schema_migrations`; an existing database is snapshotted with `VACUUM INTO` before the first
 pending migration. A database newer than the build refuses to open. No down migrations.
 
@@ -126,7 +129,7 @@ propagate to.
 
 ## Security model
 Bearer API keys (`CONTENT_API_KEYS=id:secret[:role]`), compared in constant time over every key.
-Roles `read`, `write`, `readwrite` enforced per route. With `CONTENT_PUBLIC_BUNDLES=true`, only
+Roles `read`, `write`, `readwrite`, `admin` enforced per route; approving values needs at least `REVIEWER_ROLE` (default `readwrite`), and deleting another person's comment needs `admin`. With `CONTENT_PUBLIC_BUNDLES=true`, only
 `GET /v1/bundles/:ns/:locale` accepts a request without an `Authorization` header; a presented key
 is always verified (wrong key 401, no read role 403). Bodies are schema-validated with unknown
 fields rejected; locales are canonicalised with `Intl.getCanonicalLocales` and restricted to

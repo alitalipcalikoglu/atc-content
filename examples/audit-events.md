@@ -25,6 +25,7 @@ One event per completed write request, `outcome: "success"` for 2xx, `outcome: "
 | `atc-content.comment.create` | `POST /v1/namespaces/:ns/keys/:key/comments` | `comment` (id), `media` (a screenshot is attached or not) |
 | `atc-content.comment.delete` | `DELETE /v1/namespaces/:ns/keys/:key/comments/:id` | `comment` (id), `asAdmin` (deleted by an admin key) |
 | `atc-content.translations.import` | `POST /v1/namespaces/:ns/import` | `locale`, `added`, `updated`, `unchanged`, `invalid` |
+| `atc-content.review.assign` | `PATCH /v1/namespaces/:ns/reviews/:id` | `locale`, `assignee` (null when cleared) |
 | `atc-content.value.review` | `POST /v1/namespaces/:ns/review` | `decision`, `updated`, `skipped` |
 | `atc-content.release.publish` | `POST /v1/namespaces/:ns/publish` | `release`, `keys` |
 | `atc-content.release.rollback` | `POST /v1/namespaces/:ns/rollback` | `release`, `rollbackOf`, `restoreDraft` |
