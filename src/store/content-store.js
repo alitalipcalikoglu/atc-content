@@ -4,6 +4,7 @@
 /** @typedef {import('../types.js').KeyRow} KeyRow */
 /** @typedef {import('../types.js').TranslationRow} TranslationRow */
 /** @typedef {import('../types.js').HistoryRow} HistoryRow */
+/** @typedef {import('../types.js').CommentRow} CommentRow */
 
 /** Persistence for the draft: namespaces, their locales, keys and per-locale values. */
 export class ContentStore {
@@ -49,6 +50,11 @@ export class ContentStore {
         SELECT id FROM translation_history WHERE ns = ? AND key = ? AND locale = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`),
       deleteKeyHistory: db.prepare('DELETE FROM translation_history WHERE ns = ? AND key = ?'),
       deleteLocaleHistory: db.prepare('DELETE FROM translation_history WHERE ns = ? AND locale = ?'),
+      addComment: db.prepare('INSERT INTO key_comments (ns, key, author, text, media_id, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id'),
+      comment: db.prepare('SELECT id, ns, key, author, text, media_id, created_at FROM key_comments WHERE ns = ? AND key = ? AND id = ?'),
+      commentCount: db.prepare('SELECT COUNT(*) AS n FROM key_comments WHERE ns = ? AND key = ?'),
+      deleteComment: db.prepare('DELETE FROM key_comments WHERE id = ?'),
+      deleteKeyComments: db.prepare('DELETE FROM key_comments WHERE ns = ? AND key = ?'),
       // Missing: (key, locale) pairs without a value. Mismatched: values whose placeholder set
       // differs from the default locale's value for the same key.
       missing: db.prepare(`SELECT l.locale AS locale, COUNT(*) AS n FROM keys k JOIN locales l ON l.ns = k.ns
@@ -260,6 +266,36 @@ export class ContentStore {
   /** @param {string} ns @param {string} locale */
   deleteLocaleHistory(ns, locale) {
     this.stmt.deleteLocaleHistory.run(ns, locale);
+  }
+
+  /** @param {Omit<CommentRow, 'id'>} c @returns {number} the new id */
+  addComment(c) {
+    return Number(/** @type {{ id: number }} */ (this.stmt.addComment.get(c.ns, c.key, c.author, c.text, c.media_id, c.created_at)).id);
+  }
+
+  /** @param {string} ns @param {string} key @param {number} id @returns {CommentRow|undefined} */
+  comment(ns, key, id) {
+    return /** @type {CommentRow|undefined} */ (this.stmt.comment.get(ns, key, id));
+  }
+
+  /** @param {string} ns @param {string} key */
+  commentCount(ns, key) {
+    return Number(/** @type {{ n: number }} */ (this.stmt.commentCount.get(ns, key)).n);
+  }
+
+  /** One page of a key's comments, newest first. @param {string} ns @param {string} key @param {{ before?: number, limit: number }} q @returns {CommentRow[]} */
+  comments(ns, key, { before = Number.MAX_SAFE_INTEGER, limit }) {
+    return /** @type {CommentRow[]} */ (this.db.prepare('SELECT id, ns, key, author, text, media_id, created_at FROM key_comments WHERE ns = ? AND key = ? AND id < ? ORDER BY id DESC LIMIT ?').all(ns, key, before, limit));
+  }
+
+  /** @param {number} id */
+  deleteComment(id) {
+    this.stmt.deleteComment.run(id);
+  }
+
+  /** @param {string} ns @param {string} key */
+  deleteKeyComments(ns, key) {
+    this.stmt.deleteKeyComments.run(ns, key);
   }
 
   /** @param {string} ns @param {string} key @param {string} locale @param {{ review: 'approved'|'rejected', by: string, at: number, note: string|null }} r */

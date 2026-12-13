@@ -170,6 +170,26 @@ export class ContentApi {
       return { items: page.map(Views.history), nextCursor: rows.length > limit ? Cursors.ofId(page.at(-1)) : null };
     });
 
+    // ---- comments
+    api.post('/namespaces/:ns/keys/:key/comments', { config: { audit: AuditClient.route('atc-content.comment.create', keyTarget, (_r, b) => ({ comment: b.comment.id, media: b.comment.mediaId !== null })) }, ...write, schema: { params: Schemas.keyParams, body: Schemas.addComment } }, async (request, reply) => {
+      const row = s.addComment(p(request).ns, p(request).key, /** @type {{ text: string, mediaId?: string }} */ (request.body), actor(request));
+      return reply.code(201).send({ comment: Views.comment(row) });
+    });
+
+    api.get('/namespaces/:ns/keys/:key/comments', { ...read, schema: { params: Schemas.keyParams, querystring: Schemas.commentsQuery } }, async (request) => {
+      const q = /** @type {{ limit?: string, cursor?: string }} */ (request.query);
+      const limit = q.limit ? Number(q.limit) : 50;
+      const rows = s.comments(p(request).ns, p(request).key, { before: Cursors.id(q.cursor), limit: limit + 1 });
+      const page = rows.slice(0, limit);
+      return { items: page.map(Views.comment), nextCursor: rows.length > limit ? Cursors.ofId(page.at(-1)) : null };
+    });
+
+    api.delete('/namespaces/:ns/keys/:key/comments/:id', { config: { audit: AuditClient.route('atc-content.comment.delete', keyTarget, (r) => ({ comment: Number(/** @type {{ id: string }} */ (r.params).id), asAdmin: r.apiKey?.role === 'admin' })) }, ...write, schema: { params: Schemas.commentParams } }, async (request, reply) => {
+      const id = Number(/** @type {{ id: string }} */ (request.params).id);
+      s.deleteComment(p(request).ns, p(request).key, id, actor(request), request.apiKey?.role === 'admin');
+      return reply.code(204).send();
+    });
+
     api.put('/namespaces/:ns/keys/:key', { config: { audit: AuditClient.route('atc-content.key.upsert', keyTarget, (r, b) => ({ created: b.created, locales: Object.keys(/** @type {any} */ (r.body)?.values ?? {}), description: /** @type {any} */ (r.body)?.description !== undefined })) }, ...write, schema: { params: Schemas.keyParams, body: Schemas.putKey } }, async (request, reply) => {
       const { created, mismatched } = s.upsertKey(p(request).ns, p(request).key, /** @type {any} */ (request.body ?? {}), actor(request));
       return reply.code(created ? 201 : 200).send({ created, mismatched, key: keyView(p(request).ns, p(request).key) });

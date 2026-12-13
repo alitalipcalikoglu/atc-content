@@ -88,5 +88,19 @@ export class Database extends CoreDatabase {
     );
     CREATE INDEX translation_history_key ON translation_history (ns, key, locale, id);
     `,
+    `
+    -- Discussion per key. media_id references a file in atc-media (a screenshot); only the id is kept,
+    -- this service never fetches it. Deleting the key deletes its comments.
+    CREATE TABLE key_comments (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      ns         TEXT NOT NULL REFERENCES namespaces(name) ON DELETE CASCADE,
+      key        TEXT NOT NULL,
+      author     TEXT NOT NULL,
+      text       TEXT NOT NULL,
+      media_id   TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX key_comments_key ON key_comments (ns, key, id);
+    `,
   ];
 }

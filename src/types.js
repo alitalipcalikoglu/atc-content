@@ -104,6 +104,18 @@
  */
 
 /**
+ * A comment on a key.
+ * @typedef {object} CommentRow
+ * @property {number} id
+ * @property {string} ns
+ * @property {string} key
+ * @property {string} author
+ * @property {string} text
+ * @property {string|null} media_id   atc-media file id (a screenshot); stored, never fetched.
+ * @property {number} created_at
+ */
+
+/**
  * @typedef {object} ReleaseRow
  * @property {string} ns
  * @property {number} number

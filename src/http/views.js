@@ -43,6 +43,11 @@ export class Views {
     };
   }
 
+  /** @param {import('../types.js').CommentRow} c */
+  static comment(c) {
+    return { id: Number(c.id), author: c.author, text: c.text, mediaId: c.media_id, createdAt: Views.iso(c.created_at) };
+  }
+
   /** @param {import('../types.js').HistoryRow} h */
   static history(h) {
     return { id: Number(h.id), locale: h.locale, value: h.value, actor: h.actor, at: Views.iso(h.at), reason: h.reason };

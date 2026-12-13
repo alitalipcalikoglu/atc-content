@@ -59,6 +59,10 @@ export class Schemas {
   static namespacesQuery = { type: 'object', additionalProperties: false, properties: { limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|[1-4][0-9][0-9]|500)$' }, cursor: Schemas.ns } };
   static pageLimit = { type: 'string', pattern: '^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$' };
   static opaqueCursor = { type: 'string', minLength: 1, maxLength: 512 };
+  static mediaId = { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$' };
+  static addComment = Schemas.body(['text'], { text: { type: 'string', minLength: 1, maxLength: 2_000 }, mediaId: Schemas.mediaId });
+  static commentParams = { type: 'object', properties: { ns: Schemas.ns, key: Schemas.key, id: { type: 'string', pattern: '^[1-9][0-9]{0,15}$' } }, required: ['ns', 'key', 'id'] };
+  static commentsQuery = { type: 'object', additionalProperties: false, properties: { limit: Schemas.pageLimit, cursor: Schemas.opaqueCursor } };
   static historyQuery = { type: 'object', additionalProperties: false, properties: { locale: Schemas.locale, limit: Schemas.pageLimit, cursor: Schemas.opaqueCursor } };
   static releasesQuery = { type: 'object', additionalProperties: false, properties: { limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|100)$' }, cursor: { type: 'string', pattern: '^[0-9]{1,10}$' } } };
 }

@@ -20,6 +20,8 @@ export class ContentService {
   static NAME_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
   static BUNDLE_CACHE_MAX = 1_000;
   static REPORT_MAX = 100;
+  static COMMENTS_PER_KEY = 1_000;
+  static COMMENT_MAX = 2_000;
 
   /**
    * @param {object} deps
@@ -262,6 +264,7 @@ export class ContentService {
     this.db.transaction(() => {
       this.content.deleteKey(ns, key);
       this.content.deleteKeyHistory(ns, key);
+      this.content.deleteKeyComments(ns, key);
       this.content.touch(ns, this.clock());
     });
   }
@@ -320,6 +323,45 @@ export class ContentService {
   /** @param {string} ns @param {string} key @param {string} locale @param {string|null} value @param {string} actor @param {number} at @param {HistoryReason} reason */
   #history(ns, key, locale, value, actor, at, reason) {
     this.content.addHistory({ ns, key, locale, value, actor, at, reason }, this.limits.historyKeep);
+  }
+
+  // ---- comments
+
+  /**
+   * Add a comment to a key. `mediaId` names a screenshot in atc-media; it is stored as given and never fetched.
+   * @param {string} ns @param {string} key @param {{ text: string, mediaId?: string }} input @param {string} actor
+   * @returns {import('../types.js').CommentRow}
+   */
+  addComment(ns, key, input, actor) {
+    const text = input.text.trim();
+    if (!text) throw new ContentError('INVALID_VALUE', 'comment text must not be empty');
+    if (text.length > ContentService.COMMENT_MAX) throw new ContentError('INVALID_VALUE', `comment text is longer than ${ContentService.COMMENT_MAX} characters`);
+    return this.db.transaction(() => {
+      this.key(ns, key);
+      if (this.content.commentCount(ns, key) >= ContentService.COMMENTS_PER_KEY) throw new ContentError('LIMIT_EXCEEDED', `a key holds at most ${ContentService.COMMENTS_PER_KEY} comments; delete old ones first`);
+      const row = { ns, key, author: actor, text, media_id: input.mediaId ?? null, created_at: this.clock() };
+      return { id: this.content.addComment(row), ...row };
+    });
+  }
+
+  /** @param {string} ns @param {string} key @param {{ before?: number, limit: number }} q */
+  comments(ns, key, q) {
+    this.key(ns, key);
+    return this.content.comments(ns, key, q);
+  }
+
+  /**
+   * Delete a comment: its author may, and so may an admin key.
+   * @param {string} ns @param {string} key @param {number} id @param {string} actor @param {boolean} admin
+   */
+  deleteComment(ns, key, id, actor, admin) {
+    this.db.transaction(() => {
+      this.key(ns, key);
+      const row = this.content.comment(ns, key, id);
+      if (!row) throw new ContentError('COMMENT_NOT_FOUND', `comment ${id} does not exist on "${key}"`);
+      if (row.author !== actor && !admin) throw new ContentError('FORBIDDEN', 'only the author of a comment or an admin key may delete it');
+      this.content.deleteComment(id);
+    });
   }
 
   // ---- history
@@ -536,7 +578,7 @@ export class ContentService {
       }
     }
     // History follows the draft: gone keys and locales lose theirs, a value gone from a kept key and locale is recorded as removed.
-    for (const key of keysBefore) if (!content.keys[key]) this.content.deleteKeyHistory(ns, key);
+    for (const key of keysBefore) if (!content.keys[key]) { this.content.deleteKeyHistory(ns, key); this.content.deleteKeyComments(ns, key); }
     for (const locale of localesBefore) if (!content.locales.some((l) => l.locale === locale)) this.content.deleteLocaleHistory(ns, locale);
     for (const id of before.keys()) {
       const [key, locale] = id.split('\u0000');

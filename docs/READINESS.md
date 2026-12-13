@@ -41,7 +41,10 @@ Schema (`Database.MIGRATIONS[0]`):
   `value` (NULL = removed), `actor`, `at`, `reason`; index `(ns, key, locale, id)`. Kept to
   `HISTORY_KEEP` rows per `(ns, key, locale)`; the domain deletes a key's or locale's rows with it.
 
-Migrations: 3 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
+- `key_comments`: `id` (autoincrement PK), `ns` (cascades from `namespaces`), `key`, `author`, `text`,
+  `media_id` (atc-media id, never fetched), `created_at`; index `(ns, key, id)`. At most 1 000 per key.
+
+Migrations: 4 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
 and `schema_migrations`; an existing database is snapshotted with `VACUUM INTO` before the first
 pending migration. A database newer than the build refuses to open. No down migrations.
 

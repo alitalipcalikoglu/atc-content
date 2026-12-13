@@ -22,6 +22,7 @@ export class ContentError extends Error {
     LIMIT_EXCEEDED: 409,
     INVALID_CURSOR: 400,
     FORBIDDEN: 403,
+    COMMENT_NOT_FOUND: 404,
   };
 
   /**

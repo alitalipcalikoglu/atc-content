@@ -413,6 +413,83 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/namespaces/{ns}/keys/{key}/comments:
+    parameters:
+      - $ref: "#/components/parameters/NsParam"
+      - $ref: "#/components/parameters/KeyParam"
+    get:
+      operationId: atc-content.comments.list
+      summary: A key's comments, newest first
+      tags: [keys]
+      parameters:
+        - { name: limit, in: query, schema: { type: string, pattern: "^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$" }, description: Default 50, max 200. }
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: atc-content.comments.create
+      summary: Comment on a key
+      description: >
+        `text` is trimmed and must not be empty. `mediaId` names a screenshot uploaded to atc-media;
+        it is stored as given and never fetched or checked by this service. At most 1 000 comments
+        per key (`409 LIMIT_EXCEEDED`).
+      tags: [keys]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 2000 }
+                mediaId: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comment]
+                properties:
+                  comment: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /v1/namespaces/{ns}/keys/{key}/comments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/NsParam"
+      - $ref: "#/components/parameters/KeyParam"
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[1-9][0-9]{0,15}$" } }
+    delete:
+      operationId: atc-content.comments.delete
+      summary: Delete a comment
+      description: A write-capable key whose actor wrote the comment, or any `admin` key. Irreversible.
+      tags: [keys]
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/namespaces/{ns}/keys/{key}/history:
     parameters:
       - $ref: "#/components/parameters/NsParam"
@@ -854,7 +931,7 @@ components:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
           example: { error: { code: FORBIDDEN, message: "this API key has no write access" } }
     NotFound:
-      description: "`NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND` or `NOT_PUBLISHED`."
+      description: "`NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED` or `COMMENT_NOT_FOUND`."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -922,7 +999,7 @@ components:
                 Stable machine-readable error code: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`,
                 `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400);
                 `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`,
-                `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `NOT_FOUND` (unknown route, 404); `NAMESPACE_EXISTS`,
+                `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `NAMESPACE_EXISTS`,
                 `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`,
                 `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429). Review results list skipped items with
                 `SELF_REVIEW` or `CHANGED` inside a 200 body, not as errors.
@@ -976,6 +1053,15 @@ components:
               note: { type: [string, "null"] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    Comment:
+      type: object
+      required: [id, author, text, mediaId, createdAt]
+      properties:
+        id: { type: integer }
+        author: { type: string }
+        text: { type: string }
+        mediaId: { type: [string, "null"], description: atc-media file id of a screenshot; opaque here. }
+        createdAt: { type: string, format: date-time }
     HistoryEntry:
       type: object
       required: [id, locale, value, actor, at, reason]
