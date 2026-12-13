@@ -219,8 +219,9 @@ export class ContentApi {
     });
 
     // Approving needs REVIEWER_ROLE; checked with the other role guards, before the body is validated.
+    // Fails closed: below REVIEWER_ROLE only an exact `decision: 'reject'` passes on to validation.
     const reviewer = async (/** @type {FastifyRequest} */ request) => {
-      if (/** @type {{ decision?: unknown }|null} */ (request.body)?.decision === 'approve' && !ApiKeyAuth.atLeast(request.apiKey?.role, this.config.reviewerRole)) {
+      if (/** @type {{ decision?: unknown }|null} */ (request.body)?.decision !== 'reject' && !ApiKeyAuth.atLeast(request.apiKey?.role, this.config.reviewerRole)) {
         throw new ContentError('FORBIDDEN', `approving needs a key with the ${this.config.reviewerRole} role or above`);
       }
     };
