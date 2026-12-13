@@ -893,7 +893,8 @@ paths:
       description: >
         Each key takes the first value along `chain` (the locale, its fallbacks, then the default);
         keys without any value are omitted. Strong `ETag`; send it back in `If-None-Match` for a
-        `304`. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no
+        `304`. `Last-Modified` is the release's creation time; `If-Modified-Since` answers `304` when
+        the release is not newer (one-second resolution), and is ignored when `If-None-Match` is sent. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no
         `Authorization` header at all when `CONTENT_PUBLIC_BUNDLES=true`.
       tags: [bundles]
       security:
@@ -902,11 +903,13 @@ paths:
       x-stack-visibility: public
       parameters:
         - { name: if-none-match, in: header, schema: { type: string } }
+        - { name: if-modified-since, in: header, schema: { type: string }, description: HTTP-date; ignored when If-None-Match is present. }
       responses:
         "200":
           description: The bundle.
           headers:
             etag: { schema: { type: string } }
+            last-modified: { schema: { type: string }, description: HTTP-date of the release. }
             cache-control: { schema: { type: string, const: "public, max-age=60" } }
           content:
             application/json:

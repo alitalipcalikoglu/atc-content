@@ -40,7 +40,7 @@ export class ContentService {
     this.limits = limits;
     this.clock = clock;
     this.publisher = publisher ?? { publish: () => false };
-    /** Serialized bundle bodies by namespace, release and locale. @type {Map<string, { body: string, etag: string }>} */
+    /** Serialized bundle bodies by namespace, release and locale. @type {Map<string, { body: string, etag: string, lastModified: number }>} */
     this.bundleCache = new Map();
     /** Process-local bundle request counters by namespace and outcome. @type {Map<string, { ok: number, notModified: number }>} */
     this.bundleRequests = new Map();
@@ -653,7 +653,7 @@ export class ContentService {
    * Published, fallback-resolved strings for one locale, serialized once per release.
    * @param {string} ns
    * @param {string} rawLocale
-   * @returns {{ body: string, etag: string }}
+   * @returns {{ body: string, etag: string, lastModified: number }} `lastModified`: the release's creation time (ms).
    */
   bundle(ns, rawLocale) {
     const locale = Locales.canonical(rawLocale);
@@ -675,7 +675,7 @@ export class ContentService {
       }
     }
     const body = JSON.stringify({ namespace: ns, locale, chain, release: latest.number, publishedAt: new Date(latest.created_at).toISOString(), strings });
-    const entry = { body, etag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 32)}"` };
+    const entry = { body, etag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 32)}"`, lastModified: Number(latest.created_at) };
     // shortcut: whole-cache reset when full instead of LRU; fine while entries are few and cheap to rebuild.
     if (this.bundleCache.size >= ContentService.BUNDLE_CACHE_MAX) this.bundleCache.clear();
     this.bundleCache.set(cacheKey, entry);

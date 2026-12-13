@@ -30,6 +30,14 @@ curl -si -H "Authorization: Bearer $READ_KEY" -H 'If-None-Match: "q3m0hD1Tq8a2L0
 
 The ETag changes with every publish (a rollback is a new release, so it changes too), never with draft edits.
 
+Every bundle also carries `Last-Modified` (the release's creation time). Clients and proxies that only track dates can send it back as `If-Modified-Since` and get the same `304`:
+
+```bash
+curl -i -H "Authorization: Bearer $READ_KEY" -H 'If-Modified-Since: Tue, 03 Nov 2026 10:00:00 GMT' $CONTENT/v1/bundles/web/tr-CY
+```
+
+When both headers are sent, `If-None-Match` decides alone (RFC 9110). Dates have one-second resolution, so two publishes within the same second are only told apart by the ETag; prefer the ETag when you have it.
+
 ## A small server-side client
 
 ```js

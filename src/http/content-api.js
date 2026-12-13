@@ -270,9 +270,9 @@ export class ContentApi {
     // ---- bundles for applications
     api.get('/bundles/:ns/:locale', { config: { publicRead: true }, preValidation: [ApiKeyAuth.require('read', { allowAnonymous: true }), scoped], schema: { params: Schemas.localeParams } }, async (request, reply) => {
       const { ns, locale } = p(request);
-      const { body, etag } = s.bundle(ns, locale);
-      reply.header('etag', etag).header('cache-control', ContentApi.BUNDLE_CACHE_CONTROL);
-      if (ContentApi.matches(request.headers['if-none-match'], etag)) {
+      const { body, etag, lastModified } = s.bundle(ns, locale);
+      reply.header('etag', etag).header('last-modified', new Date(lastModified).toUTCString()).header('cache-control', ContentApi.BUNDLE_CACHE_CONTROL);
+      if (ContentApi.notModified(request.headers, etag, lastModified)) {
         s.countBundle(ns, 'notModified');
         return reply.code(304).send();
       }
@@ -289,6 +289,21 @@ export class ContentApi {
   /** @param {Record<string, unknown>} p @returns {p is { ns: string, key: string, locale: string }} */
   static isReviewPosition(p) {
     return typeof p.ns === 'string' && typeof p.key === 'string' && typeof p.locale === 'string';
+  }
+
+  /**
+   * Conditional GET (RFC 9110 13.2.2): `If-None-Match` decides when present; only without it is
+   * `If-Modified-Since` used, at the one-second resolution of HTTP dates. An unparsable date is ignored.
+   * @param {import('node:http').IncomingHttpHeaders} headers @param {string} etag @param {number} lastModified ms
+   */
+  static notModified(headers, etag, lastModified) {
+    const inm = headers['if-none-match'];
+    if (inm !== undefined) return ContentApi.matches(inm, etag);
+    const ims = headers['if-modified-since'];
+    if (typeof ims !== 'string') return false;
+    const since = Date.parse(ims);
+    if (Number.isNaN(since)) return false;
+    return Math.floor(lastModified / 1000) <= Math.floor(since / 1000);
   }
 
   /**
