@@ -576,6 +576,7 @@ paths:
       operationId: atc-content.translations.import
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - { name: dryRun, in: query, schema: { type: string, enum: ["true", "false"] }, description: "true: report only, store nothing." }
       summary: Load a flat or nested JSON object into one locale
       description: >
         Nested objects are flattened on `.`. Valid entries are applied, invalid ones reported
@@ -586,8 +587,6 @@ paths:
         history and comments. Keys listed with an invalid value are kept. `removed` counts them,
         `removedKeys` lists the first 100. `?dryRun=true` runs the import and rolls it back.
       tags: [transfer]
-      parameters:
-        - { name: dryRun, in: query, schema: { type: string, enum: ["true", "false"] }, description: "true: report only, store nothing." }
       requestBody:
         required: true
         content:
