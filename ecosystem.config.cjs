@@ -20,7 +20,7 @@ module.exports = {
       wait_ready: true,         // process.send('ready') after listen()
       listen_timeout: 10000,
       // SIGTERM → finish in-flight requests → publisher drain → audit drain → close. Must exceed the service's own force-exit
-      // (Config.forceExitMs = 5000 request drain + WEBHOOK_OUT_TIMEOUT_MS (5000 when events are off) + AUDIT_DRAIN_MS + 5000 margin
+      // (Config.forceExitMs = max(5000, MT_TIMEOUT_MS) request drain + WEBHOOK_OUT_TIMEOUT_MS (5000 when events are off) + AUDIT_DRAIN_MS + 5000 margin
       // = 5 000 + 5 000 + 5 000 + 5 000 = 20 000 ms with the default .env); raise it when you raise those.
       kill_timeout: 25000,
       merge_logs: true,

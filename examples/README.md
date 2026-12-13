@@ -12,6 +12,7 @@ Scenario-driven walkthroughs of every feature. Requests to `/v1/*` need `Authori
 | [Key history](history.md) | Who changed a value, when and why; paging; retention with `HISTORY_KEEP` |
 | [Import and export](import-export.md) | Loading a locale from flat or nested JSON, the report, exporting draft or published strings |
 | [Publishing and rollback](publishing-and-rollback.md) | Draft vs release, what blocks a publish, release history, rolling back |
+| [Machine translation](machine-translation.md) | The optional `MT_URL` hook: contract, pending `mt` values, failures, security |
 | [Translation memory](translation-memory.md) | Fuzzy suggestions from existing translations across namespaces |
 | [Release diff](release-diff.md) | `added`, `removed`, `changed` between two releases, the 10 000-entry cap |
 | [Bundles in an application](bundles.md) | Fetching fallback-resolved strings, ETag and 304, a small client, public bundles |

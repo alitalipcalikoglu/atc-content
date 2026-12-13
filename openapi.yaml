@@ -115,7 +115,7 @@ paths:
                   capabilities:
                     type: array
                     items: { type: string }
-                    description: "`locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, `icu-messages`, `review`, `history`, `comments`, `release-diff`, `translation-memory`, plus `public-bundles` when CONTENT_PUBLIC_BUNDLES=true."
+                    description: "`locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, `icu-messages`, `review`, `history`, `comments`, `release-diff`, `translation-memory`, plus `machine-translation` when MT_URL is set and `public-bundles` when CONTENT_PUBLIC_BUNDLES=true."
                   schemaVersion: { type: integer, description: "SQLite PRAGMA user_version of the open database." }
                   serviceCore: { type: string, description: "@atc-web/atc-service-core version actually running." }
 
@@ -412,6 +412,52 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/namespaces/{ns}/keys/{key}/mt:
+    parameters:
+      - $ref: "#/components/parameters/NsParam"
+      - $ref: "#/components/parameters/KeyParam"
+    post:
+      operationId: atc-content.translations.mt
+      summary: Machine-translate the default value into one locale
+      description: >
+        Calls the configured hook (`POST MT_URL` with `{ source, sourceLocale, targetLocale }`,
+        bearer `MT_API_KEY`, answer `{ translation }`) with the key's default-locale value, then stores
+        the answer as a `pending` value with `origin: mt` under the usual ICU and placeholder checks.
+        Without `MT_URL` the route is `503 MT_UNAVAILABLE`. A target that already has a value needs
+        `overwrite: true` (`409 TRANSLATION_EXISTS`, checked before the call). A failing, slow,
+        blocked or invalid answer is `502 MT_FAILED` with `details.reason`; nothing is stored. The
+        requester is the value's writer, so someone else must approve it.
+      tags: [keys]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target]
+              properties:
+                target: { $ref: "#/components/schemas/Locale" }
+                overwrite: { type: boolean, default: false }
+      responses:
+        "200": { $ref: "#/components/responses/MtStored" }
+        "201": { $ref: "#/components/responses/MtStored" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502":
+          description: "`MT_FAILED`: the hook failed, timed out, was blocked by the host checks, or its answer failed validation (`details.reason`)."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "503":
+          description: "`MT_UNAVAILABLE`: no `MT_URL` configured."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
 
   /v1/namespaces/{ns}/keys/{key}/comments:
     parameters:
@@ -1100,7 +1146,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
     Conflict:
-      description: "`NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE` or `LIMIT_EXCEEDED`."
+      description: "`NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED` or `TRANSLATION_EXISTS`."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
@@ -1130,6 +1176,18 @@ components:
             properties:
               created: { type: boolean }
               mismatched: { type: array, items: { type: string }, description: Locales whose placeholders no longer match the default. }
+              key: { $ref: "#/components/schemas/KeyEntry" }
+    MtStored:
+      description: Value added (201), changed (200) or already the same (200, `unchanged`).
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [result, locale, sourceLocale, key]
+            properties:
+              result: { type: string, enum: [added, updated, unchanged] }
+              locale: { type: string }
+              sourceLocale: { type: string }
               key: { $ref: "#/components/schemas/KeyEntry" }
     ReleaseCreated:
       description: Release created.
@@ -1164,8 +1222,9 @@ components:
                 `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400);
                 `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`,
                 `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND`, `REVIEW_NOT_FOUND`, `NOT_FOUND` (unknown route, 404); `NAMESPACE_EXISTS`,
-                `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`,
-                `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429). Review results list skipped items with
+                `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `TRANSLATION_EXISTS`,
+                `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `MT_FAILED` (502);
+                `MT_UNAVAILABLE` (503). Review results list skipped items with
                 `SELF_REVIEW` or `CHANGED` inside a 200 body, not as errors.
             message: { type: string }
             details: {}
@@ -1205,6 +1264,7 @@ components:
         values: { type: object, additionalProperties: { type: string } }
         mismatched: { type: array, items: { type: string } }
         updatedBy: { type: object, additionalProperties: { type: string } }
+        origin: { type: object, additionalProperties: { type: string, enum: [human, mt] }, description: "`mt`: stored from the machine translation hook and not edited since." }
         review:
           type: object
           description: Review state per locale.
@@ -1224,13 +1284,14 @@ components:
       properties: { key: { type: string }, locale: { type: string }, value: { type: string } }
     ReviewItem:
       type: object
-      required: [id, namespace, key, locale, state, assignee, assignedBy, assignedAt, updatedBy, updatedAt, reviewedBy, reviewedAt, note]
+      required: [id, namespace, key, locale, state, origin, assignee, assignedBy, assignedAt, updatedBy, updatedAt, reviewedBy, reviewedAt, note]
       properties:
         id: { type: string, description: "`<key>:<locale>`" }
         namespace: { type: string }
         key: { type: string }
         locale: { type: string }
         state: { type: string, enum: [pending, approved, rejected] }
+        origin: { type: string, enum: [human, mt] }
         assignee: { type: [string, "null"] }
         assignedBy: { type: [string, "null"] }
         assignedAt: { type: [string, "null"], format: date-time }

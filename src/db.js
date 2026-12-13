@@ -131,5 +131,10 @@ export class Database extends CoreDatabase {
     ) WITHOUT ROWID;
     CREATE INDEX tm_grams_owner ON tm_grams (ns, key, locale);
     `,
+    `
+    -- Where a value came from: 'mt' = stored from the machine translation hook (pending review),
+    -- 'human' = written by a person or a client. Any later write sets it again.
+    ALTER TABLE translations ADD COLUMN origin TEXT NOT NULL DEFAULT 'human' CHECK (origin IN ('human', 'mt'));
+    `,
   ];
 }

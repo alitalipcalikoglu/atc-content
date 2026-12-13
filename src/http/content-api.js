@@ -13,6 +13,7 @@ import { ApiKeyAuth } from './api-key-auth.js';
 import { Schemas } from './schemas.js';
 import { Views } from './views.js';
 import { AuditMetrics } from '../audit-metrics.js';
+import { MtClient } from '../net/mt-client.js';
 
 /** @typedef {import('../config.js').Config} Config */
 /** @typedef {import('fastify').FastifyInstance} FastifyInstance */
@@ -40,8 +41,9 @@ export class ContentApi {
    * @param {import('../types.js').Logger} [deps.logger]
    * @param {import('@atc-web/atc-service-core/audit').AuditClient} [deps.audit]
    * @param {import('../events/event-publisher.js').EventPublisher} [deps.publisher]
+   * @param {MtClient|null} [deps.mt]  Machine translation hook; built from `config.mt` when not given.
    */
-  constructor({ config, audit, publisher, service, content, releases, db, version, logger }) {
+  constructor({ config, audit, publisher, service, content, releases, db, version, logger, mt }) {
     this.config = config;
     this.audit = audit;
     this.publisher = publisher ?? null;
@@ -52,6 +54,7 @@ export class ContentApi {
     this.version = version;
     this.logger = logger;
     this.auth = new ApiKeyAuth(config.apiKeys, { publicReads: config.publicBundles });
+    this.mt = mt !== undefined ? mt : config.mt ? new MtClient(config.mt) : null;
   }
 
   /** @returns {Promise<FastifyInstance>} */
@@ -82,7 +85,7 @@ export class ContentApi {
     registerInfo(app, {
       service: 'atc-content',
       version: this.version,
-      capabilities: ['locale-fallback', 'placeholder-check', 'releases', 'bundle-etag', 'import-export', 'icu-messages', 'review', 'history', 'comments', 'release-diff', 'translation-memory', ...(config.publicBundles ? ['public-bundles'] : [])],
+      capabilities: ['locale-fallback', 'placeholder-check', 'releases', 'bundle-etag', 'import-export', 'icu-messages', 'review', 'history', 'comments', 'release-diff', 'translation-memory', ...(this.mt ? ['machine-translation'] : []), ...(config.publicBundles ? ['public-bundles'] : [])],
       schemaVersion: this.db.schemaVersion,
     });
     await app.register((api) => this.#registerV1(api), { prefix: '/v1' });
@@ -189,6 +192,17 @@ export class ContentApi {
       const id = Number(/** @type {{ id: string }} */ (request.params).id);
       s.deleteComment(p(request).ns, p(request).key, id, actor(request), request.apiKey?.role === 'admin');
       return reply.code(204).send();
+    });
+
+    // ---- machine translation (optional hook, outbound HTTP)
+    api.post('/namespaces/:ns/keys/:key/mt', { config: { audit: AuditClient.route('atc-content.translation.mt', keyTarget, (_r, b) => ({ locale: b.locale, sourceLocale: b.sourceLocale, result: b.result })) }, ...write, schema: { params: Schemas.keyParams, body: Schemas.mtBody } }, async (request, reply) => {
+      if (!this.mt) throw new ContentError('MT_UNAVAILABLE', 'machine translation is not configured (MT_URL)');
+      const { ns, key } = p(request);
+      const b = /** @type {{ target: string, overwrite?: boolean }} */ (request.body);
+      const req = s.mtRequest(ns, key, b.target, b.overwrite === true);
+      const translation = await this.mt.translate(req);
+      const { result } = s.storeMt(ns, key, req, translation, actor(request), b.overwrite === true);
+      return reply.code(result === 'added' ? 201 : 200).send({ result, locale: req.targetLocale, sourceLocale: req.sourceLocale, key: keyView(ns, key) });
     });
 
     api.put('/namespaces/:ns/keys/:key', { config: { audit: AuditClient.route('atc-content.key.upsert', keyTarget, (r, b) => ({ created: b.created, locales: Object.keys(/** @type {any} */ (r.body)?.values ?? {}), description: /** @type {any} */ (r.body)?.description !== undefined })) }, ...write, schema: { params: Schemas.keyParams, body: Schemas.putKey } }, async (request, reply) => {

@@ -19,7 +19,15 @@ Applications read published, fallback-resolved bundles with a strong `ETag`.
   events, three retries, an idempotency key each) in the background; the request path never waits
   on it, and events still queued at a restart are lost (atc-stack `docs/EVENTS.md`).
 
-No other service or external system is called.
+- Machine translation hook (`MT_URL` + `MT_API_KEY`): optional, both-or-neither. The one outbound
+  call on the request path: `POST /v1/namespaces/:ns/keys/:key/mt` waits for one
+  `POST MT_URL { source, sourceLocale, targetLocale }` (bearer `MT_API_KEY`, `MT_TIMEOUT_MS`, no
+  retry, redirects refused, answer capped at 256 KiB). The host must be in `MT_ALLOWED_HOSTS` and,
+  unless `MT_ALLOW_PRIVATE=true`, resolve only to public addresses (service-core `NetGuard`, checked
+  before every call). Unset: the route answers `503 MT_UNAVAILABLE`; nothing else depends on it.
+
+No other service or external system is called. `mediaId` on comments is an atc-media id stored as
+given; this service never fetches it.
 
 ## Persistence
 SQLite via `node:sqlite` (`src/db.js`, base class from service-core): WAL, `synchronous = NORMAL`,
@@ -52,7 +60,9 @@ Schema (`Database.MIGRATIONS[0]`):
   memory's trigram index, rewritten with every value write. Values written before v6 are indexed at
   start-up (`MemoryStore.reindexMissing`, one transaction, logged with the count).
 
-Migrations: 6 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`, v5 review assignment, v6 translation memory index); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
+- `translations.origin` (v7): `human` or `mt` (stored from the machine translation hook, not edited since).
+
+Migrations: 7 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`, v5 review assignment, v6 translation memory index, v7 `translations.origin`); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
 and `schema_migrations`; an existing database is snapshotted with `VACUUM INTO` before the first
 pending migration. A database newer than the build refuses to open. No down migrations.
 
@@ -67,8 +77,8 @@ returned: the route needs no credentials). Read-only, safe to poll.
 ## Graceful shutdown
 `SIGTERM`/`SIGINT` run, in order: `app.close()` (stop accepting, drain in-flight requests) →
 `publisher.close(publisherCloseMs)` (the webhook-out event publisher drains for at most one delivery
-timeout) → `audit.drain({ timeoutMs: AUDIT_DRAIN_MS })` (keeps delivering the buffered audit events with backoff until the buffer is empty or the budget is spent) → `audit.close()` (one last request per pending batch, no backoff; what still fails is lost and logged once) → `db.close()`. The force-exit timer is derived, not fixed: `Config.forceExitMs` = 5 000
-(request drain) + `WEBHOOK_OUT_TIMEOUT_MS` (5 000, also the bound when events are off) + `AUDIT_DRAIN_MS`
+timeout) → `audit.drain({ timeoutMs: AUDIT_DRAIN_MS })` (keeps delivering the buffered audit events with backoff until the buffer is empty or the budget is spent) → `audit.close()` (one last request per pending batch, no backoff; what still fails is lost and logged once) → `db.close()`. The force-exit timer is derived, not fixed: `Config.forceExitMs` = max(5 000, `MT_TIMEOUT_MS`)
+(request drain: database work, or one machine translation call) + `WEBHOOK_OUT_TIMEOUT_MS` (5 000, also the bound when events are off) + `AUDIT_DRAIN_MS`
 (5 000) + 5 000 margin = 20 000 ms by default (`Lifecycle.install`). PM2 `kill_timeout` is 25 s, above it
 (`test/shutdown.test.js`). An unhandled rejection runs the same steps and exits 1; `uncaughtException`
 exits immediately.
@@ -89,7 +99,8 @@ exits immediately.
 ## Timeouts
 - Audit outbound call: 5 s per attempt (service-core default).
 - Shutdown force-exit: derived, `Config.forceExitMs` (20 s by default, see Graceful shutdown). PM2 `listen_timeout`: 10 s.
-- No synchronous outbound call in the request path.
+- Machine translation hook: `MT_TIMEOUT_MS` (default 5 s, 500 ms to 30 s), one attempt. It is the only
+  synchronous outbound call in the request path.
 
 ## Retry policy
 Only audit forwarding retries, on its own timer: up to 6 attempts per batch with exponential
@@ -131,8 +142,8 @@ are logged with the error object; error bodies are `{ error: { code, message, de
 
 ## Tracing
 `X-Request-Id` is accepted or generated; `traceparent` is continued when `TRUST_PROXY=true`
-(`registerRequestContext`), otherwise a fresh trace starts. No outbound request-path calls to
-propagate to.
+(`registerRequestContext`), otherwise a fresh trace starts. The only outbound request-path call goes
+to the machine translation hook, an external system: no trace or request-id headers are sent to it.
 
 ## Security model
 Bearer API keys (`CONTENT_API_KEYS=id:secret[:role]`), compared in constant time over every key.
@@ -162,4 +173,7 @@ consistent snapshot. No distributed coordination exists.
 - **Killed without shutdown**: buffered audit events are lost; the database stays consistent (WAL).
 - **Source text changed**: values in other locales whose placeholders no longer match block
   `publish` (`409 UNPUBLISHABLE` with the list) until fixed; bundles keep serving the last release.
+- **Machine translation hook down or slow**: `POST …/mt` answers `502 MT_FAILED` (with `details.reason`:
+  `TIMEOUT`, `NETWORK`, `TARGET_BLOCKED`, `HTTP_<status>` or the hook's own error code) after at most
+  `MT_TIMEOUT_MS`; nothing is stored, nothing else is affected.
 - **Release pruned**: rollback to (or a diff with) a release older than `RELEASE_RETENTION` returns 404. A rollback release keeps its own content copy, so pruning the release it names in `rollbackOf` does not affect it.

@@ -23,6 +23,16 @@
  */
 
 /**
+ * Machine translation hook (`MT_*`).
+ * @typedef {object} MtTarget
+ * @property {string} url             Full endpoint, https (http only with ALLOW_INSECURE_URLS=true).
+ * @property {string} apiKey
+ * @property {number} timeoutMs       Bound on one call; also bounds the request drain at shutdown.
+ * @property {string[]} allowedHosts  Hosts (or parent domains) the hook may be on; the URL's own host by default.
+ * @property {boolean} allowPrivate   Allow private/loopback addresses (an on-premises MT server).
+ */
+
+/**
  * Plain values accepted by the `Config` constructor.
  * @typedef {object} ConfigValues
  * @property {number} port
@@ -42,6 +52,7 @@
  * @property {number} rateLimitMax
  * @property {Limits} limits
  * @property {'write'|'readwrite'|'admin'} reviewerRole  Minimum key role that may approve values.
+ * @property {MtTarget|null} mt   Machine translation hook; null = off.
  */
 
 /**
@@ -87,6 +98,7 @@
  * @property {string|null} reviewed_by
  * @property {number|null} reviewed_at
  * @property {string|null} review_note
+ * @property {'human'|'mt'} origin       `mt`: stored from the machine translation hook and not edited since.
  * @property {string|null} assignee      Person asked to review the value.
  * @property {string|null} assigned_by
  * @property {number|null} assigned_at

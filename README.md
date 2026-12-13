@@ -45,6 +45,7 @@ npm run typecheck
 - **Draft and releases**: every edit changes the draft. `publish` snapshots the whole namespace as release N+1 (immutable). `rollback` publishes an earlier release's content as a new release (optionally replacing the draft too; restored values come back `approved`, since they had been published, with the release noted in the review). The newest `RELEASE_RETENTION` releases are kept. A rollback release holds its own copy of the content, so it keeps working after the release it rolled back to is pruned; its `rollbackOf` then names a number that answers `404 RELEASE_NOT_FOUND`.
 - **History**: every change to a draft value (edit, import, removal, MT suggestion, restore by rollback) is appended to the key's history with the value, actor, time and reason; the newest `HISTORY_KEEP` entries are kept per key and locale. Deleting a key or locale deletes its history.
 - **Comments**: a thread per key (text up to 2 000 characters, optional `mediaId` of a screenshot in atc-media; the service stores the id and never fetches it). Its author or an `admin` key may delete a comment. At most 1 000 per key; deleting the key deletes them.
+- **Machine translation (optional)**: with `MT_URL` and `MT_API_KEY` set, `POST /v1/namespaces/:ns/keys/:key/mt { target }` sends the key's default-locale value to the hook and stores the answer as a `pending` value with `origin: 'mt'`, under the same ICU and placeholder checks as any write. Without them the route answers `503 MT_UNAVAILABLE` and `/v1/info` does not list `machine-translation`.
 - **Translation memory**: `GET /v1/tm` suggests existing translations for a source text: values in the source locale across every namespace the key may reach, scored by trigram Dice similarity (≥ 0.5, best 10), each with the same key's target-locale value. Suggestions only; nothing is written. The trigram index lives in SQLite next to the values and follows every write.
 - **Bundle**: the latest release for one locale, each key resolved along the locale's chain, as a flat `{ key: string }` map.
 
@@ -62,6 +63,7 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | PUT / DELETE | `/v1/namespaces/:ns/locales/:locale` | write | Add a locale or set its fallback; remove it |
 | GET | `/v1/namespaces/:ns/keys` | read | Keys with values and review state; `q`, `missing=<locale>`, `review=pending\|approved\|rejected` (with `reviewLocale`), `limit`, `cursor` |
 | GET / PUT / DELETE | `/v1/namespaces/:ns/keys/:key` | read / write / write | One key; create or merge values (`null` removes); delete |
+| POST | `/v1/namespaces/:ns/keys/:key/mt` | write | `{ target, overwrite? }`: machine translation of the default value into `target`, stored `pending` with origin `mt` (calls `MT_URL`) |
 | POST / GET | `/v1/namespaces/:ns/keys/:key/comments` | write / read | Add `{ text, mediaId? }`; list newest first (`limit`, `cursor`) |
 | DELETE | `/v1/namespaces/:ns/keys/:key/comments/:id` | write (author) or admin | Delete a comment |
 | GET | `/v1/namespaces/:ns/keys/:key/history` | read | Value changes newest first: `{ id, locale, value, actor, at, reason }`; `locale`, `limit`, `cursor` |
@@ -78,7 +80,7 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | GET | `/v1/tm` | read | Translation memory: `q`, `source`, `target`, `limit` (≤ 10) → `{ items: [{ namespace, key, score, source, target, targetReview }], nextCursor: null }` |
 | GET | `/v1/stats` | read | Totals (namespaces, keys, locales, missing, mismatched, releases, last publish) and one row per namespace |
 
-Errors are `{ "error": { "code", "message", "details"? } }` with stable codes: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND`, `REVIEW_NOT_FOUND`, `NOT_FOUND` (404); `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429). A review answers 200 and lists the items it skipped with `SELF_REVIEW` or `CHANGED`. Full contract: [openapi.yaml](openapi.yaml).
+Errors are `{ "error": { "code", "message", "details"? } }` with stable codes: `VALIDATION_FAILED`, `INVALID_LOCALE`, `INVALID_FALLBACK`, `INVALID_VALUE`, `INVALID_MESSAGE`, `DEFAULT_REQUIRED`, `PLACEHOLDER_MISMATCH`, `INVALID_CURSOR` (400); `UNAUTHORIZED` (401); `FORBIDDEN` (403); `NAMESPACE_NOT_FOUND`, `LOCALE_NOT_FOUND`, `KEY_NOT_FOUND`, `RELEASE_NOT_FOUND`, `NOT_PUBLISHED`, `COMMENT_NOT_FOUND`, `REVIEW_NOT_FOUND`, `NOT_FOUND` (404); `NAMESPACE_EXISTS`, `LOCALE_IN_USE`, `NESTED_CONFLICT`, `UNPUBLISHABLE`, `LIMIT_EXCEEDED`, `TRANSLATION_EXISTS`, `IDEMPOTENCY_MISMATCH`, `IDEMPOTENCY_IN_PROGRESS` (409); `RATE_LIMITED` (429); `MT_FAILED` (502); `MT_UNAVAILABLE` (503). A review answers 200 and lists the items it skipped with `SELF_REVIEW` or `CHANGED`. Full contract: [openapi.yaml](openapi.yaml).
 
 ### From an application
 
@@ -89,7 +91,7 @@ curl -s -H "Authorization: Bearer $READ_KEY" http://localhost:3013/v1/bundles/we
 
 Keep the `ETag` and send it as `If-None-Match`; an unchanged release answers `304`. A small caching client is in [examples/bundles.md](examples/bundles.md).
 
-`/v1/info` capabilities: `locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, `icu-messages`, `review`, `history`, `comments`, `release-diff`, `translation-memory`, and `public-bundles` when `CONTENT_PUBLIC_BUNDLES=true`.
+`/v1/info` capabilities: `locale-fallback`, `placeholder-check`, `releases`, `bundle-etag`, `import-export`, `icu-messages`, `review`, `history`, `comments`, `release-diff`, `translation-memory`, `machine-translation` when `MT_URL` is set, and `public-bundles` when `CONTENT_PUBLIC_BUNDLES=true`.
 
 ## Conventions
 
@@ -119,11 +121,15 @@ All configuration is environment variables; see [.env.example](.env.example) for
 | `PUBLISH_REQUIRES_REVIEW` | `false` | Publishing needs every draft value approved by someone other than its writer |
 | `REVIEWER_ROLE` | `readwrite` | Minimum key role that may approve values: `write`, `readwrite` or `admin` (order `read` < `write` < `readwrite` < `admin`) |
 | `HISTORY_KEEP` | `50` | History entries kept per key and locale (1 to 10 000); older ones are deleted on write |
+| `MT_URL`, `MT_API_KEY` | empty | Machine translation hook (both or neither): full endpoint URL, https (http only with `ALLOW_INSECURE_URLS=true`), called with `Authorization: Bearer MT_API_KEY` |
+| `MT_ALLOWED_HOSTS` | the host of `MT_URL` | Hosts (or parent domains) the hook may be on; `MT_URL` must match one |
+| `MT_ALLOW_PRIVATE` | `false` | Allow the hook to resolve to private or loopback addresses (an on-premises MT server) |
+| `MT_TIMEOUT_MS` | `5000` | One hook call, 500 to 30 000 ms, no retry. Above 5 000 it lengthens the shutdown budget: raise PM2 `kill_timeout` with it |
 | `TRUST_PROXY` | `false` | Trust `X-Forwarded-*` and `traceparent` from a reverse proxy |
 | `TLS_CERT_PATH`, `TLS_KEY_PATH` | empty | Serve HTTPS directly (both or neither) |
 | `WEBHOOK_OUT_URL`, `WEBHOOK_OUT_API_KEY`, `WEBHOOK_OUT_TIMEOUT_MS` | empty, empty, `5000` | Publish events to atc-webhook-out (URL and key both or neither; a `publish` key) |
 | `AUDIT_URL`, `AUDIT_API_KEY` | empty | Forward audit events (both or neither) |
-| `AUDIT_DRAIN_MS` | `5000` | Shutdown budget for delivering the audit backlog (`30s` and the other duration forms are accepted). The force-exit budget is 5 000 + `WEBHOOK_OUT_TIMEOUT_MS` + `AUDIT_DRAIN_MS` + 5 000 (20 000 ms by default); PM2 `kill_timeout` (25 000) must exceed it, see [docs/READINESS.md](docs/READINESS.md) |
+| `AUDIT_DRAIN_MS` | `5000` | Shutdown budget for delivering the audit backlog (`30s` and the other duration forms are accepted). The force-exit budget is max(5 000, `MT_TIMEOUT_MS`) + `WEBHOOK_OUT_TIMEOUT_MS` + `AUDIT_DRAIN_MS` + 5 000 (20 000 ms by default); PM2 `kill_timeout` (25 000) must exceed it, see [docs/READINESS.md](docs/READINESS.md) |
 | `LOG_LEVEL` | `info` | Pino level |
 
 Invalid configuration stops the process at start with a readable message.
@@ -134,7 +140,8 @@ Invalid configuration stops the process at start with a readable message.
 - With public bundles on, only `GET /v1/bundles/*` is reachable without a key, and only published strings are exposed. A request that sends a key is still verified.
 - Request bodies are schema-validated and unknown fields rejected. Locales, keys and namespace names are pattern-checked; values are length-capped.
 - Values are plain strings. Applications must escape them for their output context (HTML, attributes, SQL) like any other text.
-- Audit events never contain translated text, only keys, locales and counts.
+- Audit events never contain translated text or comment text, only keys, locales, ids and counts.
+- The machine translation hook is the only call made on the request path: the key's default-locale value leaves the platform for `MT_URL`. The host is allowlisted (`MT_ALLOWED_HOSTS`), checked to resolve to public addresses (unless `MT_ALLOW_PRIVATE`), redirects are refused, the answer is capped at 256 KiB and validated like any other write before it is stored.
 
 ## Code layout
 
@@ -169,7 +176,7 @@ With `WEBHOOK_OUT_URL` set, a publish sends `content.release.published` and a ro
 
 ## Audit events
 
-With `AUDIT_URL` and `AUDIT_API_KEY` set, every completed write request is forwarded to the audit service as one event (`success`, or `denied` on 403) with the calling key as actor (or, for an `ACTOR_KEYS` key sending `X-Actor`, that admin as actor and the key in `meta.via`), the namespace or key as target, client IP, user agent and request id. Actions: `atc-content.namespace.create|update|delete`, `atc-content.locale.upsert|delete`, `atc-content.key.upsert|delete`, `atc-content.comment.create|delete`, `atc-content.review.assign`, `atc-content.value.review`, `atc-content.translations.import`, `atc-content.release.publish|rollback`. Events are buffered and sent in batches; the audit service being down never fails a request. Event shape and `meta` per action: [examples/audit-events.md](examples/audit-events.md).
+With `AUDIT_URL` and `AUDIT_API_KEY` set, every completed write request is forwarded to the audit service as one event (`success`, or `denied` on 403) with the calling key as actor (or, for an `ACTOR_KEYS` key sending `X-Actor`, that admin as actor and the key in `meta.via`), the namespace or key as target, client IP, user agent and request id. Actions: `atc-content.namespace.create|update|delete`, `atc-content.locale.upsert|delete`, `atc-content.key.upsert|delete`, `atc-content.comment.create|delete`, `atc-content.review.assign`, `atc-content.value.review`, `atc-content.translation.mt`, `atc-content.translations.import`, `atc-content.release.publish|rollback`. Events are buffered and sent in batches; the audit service being down never fails a request. Event shape and `meta` per action: [examples/audit-events.md](examples/audit-events.md).
 
 ## Scaling model
 

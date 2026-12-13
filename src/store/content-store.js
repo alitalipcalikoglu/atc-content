@@ -11,7 +11,7 @@ import { MemoryStore } from './memory-store.js';
 /** Persistence for the draft: namespaces, their locales, keys and per-locale values. */
 export class ContentStore {
   static NS = 'name, default_locale, description, created_by, created_at, updated_at, draft_updated_at, draft_version, published_version';
-  static TR = 'ns, key, locale, value, placeholders, updated_by, updated_at, review, reviewed_by, reviewed_at, review_note, assignee, assigned_by, assigned_at';
+  static TR = 'ns, key, locale, value, placeholders, updated_by, updated_at, review, reviewed_by, reviewed_at, review_note, assignee, assigned_by, assigned_at, origin';
 
   /** @param {Database} db */
   constructor(db) {
@@ -38,8 +38,8 @@ export class ContentStore {
       deleteKey: db.prepare('DELETE FROM keys WHERE ns = ? AND key = ?'),
       keyCount: db.prepare('SELECT COUNT(*) AS n FROM keys WHERE ns = ?'),
       allKeys: db.prepare('SELECT ns, key, description, created_at, updated_at FROM keys WHERE ns = ? ORDER BY key'),
-      upsertTr: db.prepare(`INSERT INTO translations (ns, key, locale, value, placeholders, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(ns, key, locale) DO UPDATE SET value = excluded.value, placeholders = excluded.placeholders, updated_by = excluded.updated_by, updated_at = excluded.updated_at,
+      upsertTr: db.prepare(`INSERT INTO translations (ns, key, locale, value, placeholders, updated_by, updated_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(ns, key, locale) DO UPDATE SET value = excluded.value, placeholders = excluded.placeholders, updated_by = excluded.updated_by, updated_at = excluded.updated_at, origin = excluded.origin,
           review = 'pending', reviewed_by = NULL, reviewed_at = NULL, review_note = NULL`),
       assign: db.prepare('UPDATE translations SET assignee = ?, assigned_by = ?, assigned_at = ? WHERE ns = ? AND key = ? AND locale = ?'),
       setReview: db.prepare('UPDATE translations SET review = ?, reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE ns = ? AND key = ? AND locale = ?'),
@@ -208,9 +208,12 @@ export class ContentStore {
     return /** @type {KeyRow[]} */ (this.db.prepare(`SELECT k.ns, k.key, k.description, k.created_at, k.updated_at FROM keys k WHERE ${where.join(' AND ')} ORDER BY k.key LIMIT ?`).all(...args));
   }
 
-  /** Insert or change a value; a change resets its review to pending. @param {Omit<TranslationRow, 'review'|'reviewed_by'|'reviewed_at'|'review_note'|'assignee'|'assigned_by'|'assigned_at'>} t */
+  /**
+   * Insert or change a value; a change resets its review to pending. `origin` defaults to `human`.
+   * @param {Omit<TranslationRow, 'review'|'reviewed_by'|'reviewed_at'|'review_note'|'assignee'|'assigned_by'|'assigned_at'|'origin'> & { origin?: 'human'|'mt' }} t
+   */
   upsertTranslation(t) {
-    this.stmt.upsertTr.run(t.ns, t.key, t.locale, t.value, t.placeholders, t.updated_by, t.updated_at);
+    this.stmt.upsertTr.run(t.ns, t.key, t.locale, t.value, t.placeholders, t.updated_by, t.updated_at, t.origin ?? 'human');
     this.memory.index(t.ns, t.key, t.locale, t.value);
   }
 

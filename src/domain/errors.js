@@ -24,6 +24,9 @@ export class ContentError extends Error {
     FORBIDDEN: 403,
     COMMENT_NOT_FOUND: 404,
     REVIEW_NOT_FOUND: 404,
+    TRANSLATION_EXISTS: 409,
+    MT_FAILED: 502,
+    MT_UNAVAILABLE: 503,
   };
 
   /**

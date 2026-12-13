@@ -1,5 +1,6 @@
 import { ApiKeyAuth as CoreApiKeyAuth } from '@atc-web/atc-service-core/auth';
 import { ConfigError, EnvReader, parseApiKeys, parseAudit } from '@atc-web/atc-service-core/config';
+import { NetGuard } from '@atc-web/atc-service-core/http';
 import { EventPublisher } from './events/event-publisher.js';
 
 /** @typedef {import('./types.js').ApiKey} ApiKey */
@@ -30,24 +31,28 @@ export class Config {
     this.rateLimitMax = v.rateLimitMax;
     this.limits = Object.freeze({ ...v.limits });
     this.reviewerRole = v.reviewerRole;
+    this.mt = v.mt ? Object.freeze({ ...v.mt, allowedHosts: [...v.mt.allowedHosts] }) : null;
     Object.freeze(this);
   }
 
-  /** Bound on the in-flight requests `app.close()` waits for: database work, no outbound call. */
+  /** Bound on the in-flight requests `app.close()` waits for when no request makes an outbound call: database work only. */
   static REQUEST_DRAIN_MS = 5_000;
   /** Room for the close calls (server, database) after the drains. */
   static SHUTDOWN_MARGIN_MS = 5_000;
   /** How long the event publisher may keep delivering at shutdown when no webhook-out target sets its own timeout. */
   static PUBLISHER_CLOSE_MS = 5_000;
 
+  /** Bound on the request drain: the database bound, or one machine translation call (`MT_TIMEOUT_MS`) when longer. */
+  get requestDrainMs() { return Math.max(Config.REQUEST_DRAIN_MS, this.mt?.timeoutMs ?? 0); }
+
   /** Bound on the event publisher's drain at shutdown: one delivery timeout. */
   get publisherCloseMs() { return this.webhookOut?.timeoutMs ?? Config.PUBLISHER_CLOSE_MS; }
 
   /**
-   * Force-exit budget of a graceful shutdown: the request drain, the event publisher's drain, the audit
+   * Force-exit budget of a graceful shutdown: the request drain (`requestDrainMs`), the event publisher's drain, the audit
    * drain budget and a margin for the close calls. PM2's `kill_timeout` in `ecosystem.config.cjs` must exceed it.
    */
-  get forceExitMs() { return Config.REQUEST_DRAIN_MS + this.publisherCloseMs + this.auditDrainMs + Config.SHUTDOWN_MARGIN_MS; }
+  get forceExitMs() { return this.requestDrainMs + this.publisherCloseMs + this.auditDrainMs + Config.SHUTDOWN_MARGIN_MS; }
 
   /**
    * @param {NodeJS.ProcessEnv} [env]
@@ -77,6 +82,7 @@ export class Config {
       actorKeys: Config.#actorKeys(r, apiKeys),
       publicBundles: r.boolean('CONTENT_PUBLIC_BUNDLES', false),
       rateLimitMax: r.integer('RATE_LIMIT_MAX', 1_200, { min: 1 }),
+      mt: Config.#parseMt(r),
       reviewerRole: r.enum('REVIEWER_ROLE', /** @type {const} */ (['write', 'readwrite', 'admin']), 'readwrite'),
       limits: {
         maxValueLength: r.integer('MAX_VALUE_LENGTH', 4_096, { min: 16, max: 1_000_000 }),
@@ -87,6 +93,28 @@ export class Config {
         historyKeep: r.integer('HISTORY_KEEP', 50, { min: 1, max: 10_000 }),
       },
     });
+  }
+
+  /**
+   * `MT_URL` + `MT_API_KEY` (both or neither): the machine translation hook. https only (http with
+   * `ALLOW_INSECURE_URLS=true`); its host must be in `MT_ALLOWED_HOSTS` (default: that host alone).
+   * @param {EnvReader} r
+   * @returns {import('./types.js').MtTarget|null}
+   */
+  static #parseMt(r) {
+    const url = r.url('MT_URL');
+    const apiKey = r.optional('MT_API_KEY');
+    if (!url && !apiKey) return null;
+    if (!url || !apiKey) throw new ConfigError('MT_URL and MT_API_KEY must be set together');
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const allowedHosts = r.list('MT_ALLOWED_HOSTS', host).map((h) => h.toLowerCase());
+    try {
+      new NetGuard({ allowHttp: parsed.protocol === 'http:', allowedHosts }).check(url);
+    } catch {
+      throw new ConfigError(`MT_URL host "${host}" is not in MT_ALLOWED_HOSTS`);
+    }
+    return { url, apiKey, timeoutMs: r.duration('MT_TIMEOUT_MS', 5_000, { min: 500, max: 30_000 }), allowedHosts, allowPrivate: r.boolean('MT_ALLOW_PRIVATE', false) };
   }
 
   /**

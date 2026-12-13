@@ -282,7 +282,7 @@ export class ContentService {
    * @param {unknown} value
    * @param {string} actor
    * @param {number} now
-   * @param {HistoryReason} reason  Recorded in the value's history when it changes.
+   * @param {HistoryReason} reason  Recorded in the value's history when it changes; `mt` also marks the value's origin.
    * @returns {SetResult}
    */
   #setValue(ns, key, locale, value, actor, now, reason) {
@@ -302,7 +302,7 @@ export class ContentService {
     }
     const current = this.content.translation(ns.name, key, locale);
     if (current?.value === value) return 'unchanged';
-    this.content.upsertTranslation({ ns: ns.name, key, locale, value, placeholders, updated_by: actor, updated_at: now });
+    this.content.upsertTranslation({ ns: ns.name, key, locale, value, placeholders, updated_by: actor, updated_at: now, origin: reason === 'mt' ? 'mt' : 'human' });
     this.#history(ns.name, key, locale, value, actor, now, reason);
     return current ? 'updated' : 'added';
   }
@@ -365,6 +365,48 @@ export class ContentService {
       if (!row) throw new ContentError('COMMENT_NOT_FOUND', `comment ${id} does not exist on "${key}"`);
       if (row.author !== actor && !admin) throw new ContentError('FORBIDDEN', 'only the author of a comment or an admin key may delete it');
       this.content.deleteComment(id);
+    });
+  }
+
+  // ---- machine translation
+
+  /**
+   * What a machine translation request sends: the key's default-locale value as source. Refuses a
+   * target that is the default, not configured, or (without `overwrite`) already has a value.
+   * @param {string} ns @param {string} key @param {string} rawTarget @param {boolean} overwrite
+   */
+  mtRequest(ns, key, rawTarget, overwrite) {
+    const row = this.namespace(ns);
+    this.key(ns, key);
+    const target = this.localeOf(ns, rawTarget);
+    if (target === row.default_locale) throw new ContentError('INVALID_VALUE', `${target} is the default locale, the source of machine translation`);
+    const source = this.content.translation(ns, key, row.default_locale);
+    if (!source) throw new ContentError('DEFAULT_REQUIRED', `set the ${row.default_locale} value first`);
+    if (!overwrite && this.content.translation(ns, key, target)) throw new ContentError('TRANSLATION_EXISTS', `"${key}" already has a ${target} value; send overwrite: true to replace it`);
+    return { source: source.value, sourceLocale: row.default_locale, targetLocale: target };
+  }
+
+  /**
+   * Store a machine translation as a `pending` value with origin `mt`, under the same checks as any
+   * write (ICU structure, the default's placeholders). The default value or the target may have changed
+   * during the call: the checks run again here, in one transaction. A suggestion that fails them is
+   * `502 MT_FAILED` with the reason; nothing is stored.
+   * @param {string} ns @param {string} key @param {{ source: string, targetLocale: string }} request
+   * @param {string} translation @param {string} actor @param {boolean} overwrite
+   * @returns {{ result: 'added'|'updated'|'unchanged' }}
+   */
+  storeMt(ns, key, request, translation, actor, overwrite) {
+    return this.db.transaction(() => {
+      const row = this.namespace(ns);
+      this.key(ns, key);
+      const now = this.clock();
+      const current = this.content.translation(ns, key, row.default_locale);
+      if (current?.value !== request.source) throw new ContentError('MT_FAILED', 'the source value changed during machine translation; request it again', { reason: 'SOURCE_CHANGED' });
+      if (!overwrite && this.content.translation(ns, key, request.targetLocale)) throw new ContentError('TRANSLATION_EXISTS', `"${key}" already has a ${request.targetLocale} value; send overwrite: true to replace it`);
+      const result = this.#setValue(row, key, request.targetLocale, translation, actor, now, 'mt');
+      if (typeof result === 'object') throw new ContentError('MT_FAILED', `the machine translation was refused: ${result.reason}`, { reason: result.code });
+      if (result !== 'unchanged') this.content.touch(ns, now);
+      return { result };
     });
   }
 
