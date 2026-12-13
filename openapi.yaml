@@ -413,6 +413,39 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/namespaces/{ns}/keys/{key}/history:
+    parameters:
+      - $ref: "#/components/parameters/NsParam"
+      - $ref: "#/components/parameters/KeyParam"
+    get:
+      operationId: atc-content.keys.history
+      summary: A key's value history, newest first
+      description: >
+        Every change to one of the key's draft values: `edit` (PUT), `import`, `remove` (value set to
+        null, or dropped by a `replace` import), `mt` (machine translation suggestion), `restore`
+        (rollback with `restoreDraft`). `value` is null for a removal. The newest `HISTORY_KEEP`
+        entries are kept per key and locale.
+      tags: [keys]
+      parameters:
+        - { name: locale, in: query, schema: { $ref: "#/components/schemas/Locale" }, description: Only this locale's entries. }
+        - { name: limit, in: query, schema: { type: string, pattern: "^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$" }, description: Default 50, max 200. }
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/HistoryEntry" } }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/namespaces/{ns}/import:
     parameters:
       - $ref: "#/components/parameters/NsParam"
@@ -793,6 +826,12 @@ components:
       in: path
       required: true
       schema: { $ref: "#/components/schemas/Key" }
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: "Opaque `nextCursor` from the previous page; anything else is `400 INVALID_CURSOR`."
+      schema: { type: string, minLength: 1, maxLength: 512 }
 
   responses:
     BadRequest:
@@ -937,6 +976,16 @@ components:
               note: { type: [string, "null"] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    HistoryEntry:
+      type: object
+      required: [id, locale, value, actor, at, reason]
+      properties:
+        id: { type: integer }
+        locale: { type: string }
+        value: { type: [string, "null"], description: null when the value was removed. }
+        actor: { type: string }
+        at: { type: string, format: date-time }
+        reason: { type: string, enum: [edit, import, remove, restore, mt] }
     Release:
       type: object
       properties:

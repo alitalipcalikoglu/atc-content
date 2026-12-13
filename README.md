@@ -43,6 +43,7 @@ npm run typecheck
 - **Placeholders**: the argument names of a message, nested ones included. A value in any locale other than the default must use exactly the default value's placeholder set (`PLACEHOLDER_MISMATCH`) and needs a default value (`DEFAULT_REQUIRED`). Changing the default's placeholders is allowed; drifted values are reported and block publishing until fixed.
 - **Review**: every value is `pending`, `approved` or `rejected`. `POST /v1/namespaces/:ns/review` approves or rejects values; whoever wrote a value cannot review it (actors are compared, so console admins named in `X-Actor` count as people), and any later change puts it back to `pending`. With `PUBLISH_REQUIRES_REVIEW=true` only a draft whose every value is approved can be published; otherwise review is informational.
 - **Draft and releases**: every edit changes the draft. `publish` snapshots the whole namespace as release N+1 (immutable). `rollback` publishes an earlier release's content as a new release (optionally replacing the draft too; restored values come back `approved`, since they had been published, with the release noted in the review). The newest `RELEASE_RETENTION` releases are kept. A rollback release holds its own copy of the content, so it keeps working after the release it rolled back to is pruned; its `rollbackOf` then names a number that answers `404 RELEASE_NOT_FOUND`.
+- **History**: every change to a draft value (edit, import, removal, MT suggestion, restore by rollback) is appended to the key's history with the value, actor, time and reason; the newest `HISTORY_KEEP` entries are kept per key and locale. Deleting a key or locale deletes its history.
 - **Bundle**: the latest release for one locale, each key resolved along the locale's chain, as a flat `{ key: string }` map.
 
 ## API
@@ -59,6 +60,7 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | PUT / DELETE | `/v1/namespaces/:ns/locales/:locale` | write | Add a locale or set its fallback; remove it |
 | GET | `/v1/namespaces/:ns/keys` | read | Keys with values and review state; `q`, `missing=<locale>`, `review=pending\|approved\|rejected` (with `reviewLocale`), `limit`, `cursor` |
 | GET / PUT / DELETE | `/v1/namespaces/:ns/keys/:key` | read / write / write | One key; create or merge values (`null` removes); delete |
+| GET | `/v1/namespaces/:ns/keys/:key/history` | read | Value changes newest first: `{ id, locale, value, actor, at, reason }`; `locale`, `limit`, `cursor` |
 | POST | `/v1/namespaces/:ns/import` | write | Merge flat or nested JSON into one locale; report added/updated/unchanged/invalid |
 | GET | `/v1/namespaces/:ns/export/:locale` | read | One locale's own values; `source=draft\|published`, `format=flat\|nested` |
 | POST | `/v1/namespaces/:ns/review` | write | `{ decision: approve\|reject, note?, items: [{ key, locale, value? }] }` → `{ updated, skipped: [{ key, locale, code, reason }] }` |
@@ -107,6 +109,7 @@ All configuration is environment variables; see [.env.example](.env.example) for
 | `MAX_KEYS_PER_NAMESPACE`, `MAX_LOCALES_PER_NAMESPACE` | `20000`, `50` | Size limits |
 | `RELEASE_RETENTION` | `100` | Releases kept per namespace |
 | `PUBLISH_REQUIRES_REVIEW` | `false` | Publishing needs every draft value approved by someone other than its writer |
+| `HISTORY_KEEP` | `50` | History entries kept per key and locale (1 to 10 000); older ones are deleted on write |
 | `TRUST_PROXY` | `false` | Trust `X-Forwarded-*` and `traceparent` from a reverse proxy |
 | `TLS_CERT_PATH`, `TLS_KEY_PATH` | empty | Serve HTTPS directly (both or neither) |
 | `WEBHOOK_OUT_URL`, `WEBHOOK_OUT_API_KEY`, `WEBHOOK_OUT_TIMEOUT_MS` | empty, empty, `5000` | Publish events to atc-webhook-out (URL and key both or neither; a `publish` key) |
@@ -149,7 +152,6 @@ docs/READINESS.md        operational contract
 - Rich content (HTML, Markdown, media). Values are plain strings.
 - Automatic locale truncation: `de-CH` does not fall back to `de` unless `de-CH` is configured with `fallback: "de"`.
 - Key rotation without restart (edit `CONTENT_API_KEYS` and restart; keys can be limited to namespaces).
-- Draft change history per value. Releases are the history; `updatedBy` shows the last editor per value.
 - Machine translation, translator assignments and review comments threads (a review has one optional note).
 
 ## Events

@@ -10,7 +10,7 @@ test('Config: defaults and key roles', () => {
   assert.deepEqual(c.apiKeys.map((k) => [k.id, k.role]), [['console', 'readwrite'], ['web-app', 'read'], ['translator', 'write']]);
   assert.equal(c.publicBundles, false);
   assert.equal(Config.fromEnv(testEnv({ CONTENT_PUBLIC_BUNDLES: 'true' })).publicBundles, true);
-  assert.deepEqual(c.limits, { maxValueLength: 4096, maxKeysPerNamespace: 20000, maxLocalesPerNamespace: 50, releaseRetention: 100, publishRequiresReview: false });
+  assert.deepEqual(c.limits, { maxValueLength: 4096, maxKeysPerNamespace: 20000, maxLocalesPerNamespace: 50, releaseRetention: 100, publishRequiresReview: false, historyKeep: 50 });
   assert.equal(c.audit, null);
   assert.ok(Object.isFrozen(c) && Object.isFrozen(c.limits));
 });
@@ -29,6 +29,8 @@ test('Config: rejects bad input', () => {
   bad({ TLS_CERT_PATH: '/x.pem' }, /must be set together/);
   bad({ AUDIT_URL: 'http://audit' }, /must be set together/);
   bad({ RELEASE_RETENTION: '0' }, /RELEASE_RETENTION/);
+  bad({ HISTORY_KEEP: '0' }, /HISTORY_KEEP/);
+  bad({ HISTORY_KEEP: '10001' }, /HISTORY_KEEP/);
 });
 
 test('Config: WEBHOOK_OUT_URL and WEBHOOK_OUT_API_KEY come together', () => {

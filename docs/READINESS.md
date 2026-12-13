@@ -37,7 +37,11 @@ Schema (`Database.MIGRATIONS[0]`):
 - `releases`: `(ns, number)` PK, `note`, `rollback_of`, `key_count`, `content` (whole namespace as
   JSON), `created_by`, `created_at`; cascades from `namespaces`.
 
-Migrations: 2 so far (v1 the tables above, v2 the review workflow columns); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
+- `translation_history`: `id` (autoincrement PK), `ns` (cascades from `namespaces`), `key`, `locale`,
+  `value` (NULL = removed), `actor`, `at`, `reason`; index `(ns, key, locale, id)`. Kept to
+  `HISTORY_KEEP` rows per `(ns, key, locale)`; the domain deletes a key's or locale's rows with it.
+
+Migrations: 3 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
 and `schema_migrations`; an existing database is snapshotted with `VACUUM INTO` before the first
 pending migration. A database newer than the build refuses to open. No down migrations.
 
@@ -63,6 +67,7 @@ exits immediately.
 - `MAX_VALUE_LENGTH` (4096 characters per value), `MAX_KEYS_PER_NAMESPACE` (20 000),
   `MAX_LOCALES_PER_NAMESPACE` (50): `LIMIT_EXCEEDED` (409) / `INVALID_VALUE` (400) beyond.
 - `RELEASE_RETENTION` (100): releases kept per namespace; older ones are deleted on publish.
+- `HISTORY_KEEP` (50): history entries kept per key and locale; older ones are deleted on the write that adds one.
 - Import reports list at most 100 invalid entries (`invalidCount` has the total).
 - Bundle cache: at most 1 000 serialized bundles in memory, reset when full.
 - `RATE_LIMIT_MAX` (1 200) requests per minute per key, per IP for anonymous bundle requests.

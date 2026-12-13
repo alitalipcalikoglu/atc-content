@@ -8,6 +8,7 @@ import { KeyPaths, Locales, Placeholders } from './rules.js';
 /** @typedef {import('../types.js').ReleaseContent} ReleaseContent */
 /** @typedef {import('../types.js').ImportReport} ImportReport */
 /** @typedef {import('../types.js').Limits} Limits */
+/** @typedef {import('../types.js').HistoryReason} HistoryReason */
 /** @typedef {'added'|'updated'|'unchanged'|{ code: 'INVALID_VALUE'|'INVALID_MESSAGE'|'DEFAULT_REQUIRED'|'PLACEHOLDER_MISMATCH', reason: string }} SetResult */
 
 /**
@@ -164,6 +165,7 @@ export class ContentService {
       const dependents = this.content.locales(ns).filter((l) => l.fallback === locale).map((l) => l.locale);
       if (dependents.length) throw new ContentError('LOCALE_IN_USE', `"${locale}" is the fallback of ${dependents.join(', ')}`, { dependents });
       this.content.deleteLocale(ns, locale);
+      this.content.deleteLocaleHistory(ns, locale);
       this.content.touch(ns, this.clock());
     });
   }
@@ -244,8 +246,8 @@ export class ContentService {
       values.sort(([a], [b]) => Number(b === row.default_locale) - Number(a === row.default_locale));
       for (const [locale, value] of values) {
         if (!configured.has(locale)) throw new ContentError('LOCALE_NOT_FOUND', `locale "${locale}" is not configured in "${ns}"`);
-        if (value === null) changed = this.#removeValue(row, key, locale) || changed;
-        else changed = this.#check(this.#setValue(row, key, locale, value, actor, now)) !== 'unchanged' || changed;
+        if (value === null) changed = this.#removeValue(row, key, locale, actor, now) || changed;
+        else changed = this.#check(this.#setValue(row, key, locale, value, actor, now, 'edit')) !== 'unchanged' || changed;
       }
       if (changed) this.content.touch(ns, now);
       const def = this.content.translation(ns, key, row.default_locale);
@@ -259,6 +261,7 @@ export class ContentService {
     this.key(ns, key);
     this.db.transaction(() => {
       this.content.deleteKey(ns, key);
+      this.content.deleteKeyHistory(ns, key);
       this.content.touch(ns, this.clock());
     });
   }
@@ -272,9 +275,10 @@ export class ContentService {
    * @param {unknown} value
    * @param {string} actor
    * @param {number} now
+   * @param {HistoryReason} reason  Recorded in the value's history when it changes.
    * @returns {SetResult}
    */
-  #setValue(ns, key, locale, value, actor, now) {
+  #setValue(ns, key, locale, value, actor, now, reason) {
     if (typeof value !== 'string') return { code: 'INVALID_VALUE', reason: 'value must be a string' };
     if (value.length > this.limits.maxValueLength) return { code: 'INVALID_VALUE', reason: `value is longer than ${this.limits.maxValueLength} characters` };
     let placeholders;
@@ -292,6 +296,7 @@ export class ContentService {
     const current = this.content.translation(ns.name, key, locale);
     if (current?.value === value) return 'unchanged';
     this.content.upsertTranslation({ ns: ns.name, key, locale, value, placeholders, updated_by: actor, updated_at: now });
+    this.#history(ns.name, key, locale, value, actor, now, reason);
     return current ? 'updated' : 'added';
   }
 
@@ -301,13 +306,32 @@ export class ContentService {
     return result;
   }
 
-  /** @param {NamespaceRow} ns @param {string} key @param {string} locale */
-  #removeValue(ns, key, locale) {
+  /** @param {NamespaceRow} ns @param {string} key @param {string} locale @param {string} actor @param {number} now @param {HistoryReason} [reason] */
+  #removeValue(ns, key, locale, actor, now, reason = 'remove') {
     if (locale === ns.default_locale) {
       const others = this.content.translationsOfKey(ns.name, key).filter((t) => t.locale !== locale);
       if (others.length) throw new ContentError('DEFAULT_REQUIRED', `remove the ${others.map((t) => t.locale).join(', ')} values before the ${locale} value`);
     }
-    return this.content.deleteTranslation(ns.name, key, locale);
+    const removed = this.content.deleteTranslation(ns.name, key, locale);
+    if (removed) this.#history(ns.name, key, locale, null, actor, now, reason);
+    return removed;
+  }
+
+  /** @param {string} ns @param {string} key @param {string} locale @param {string|null} value @param {string} actor @param {number} at @param {HistoryReason} reason */
+  #history(ns, key, locale, value, actor, at, reason) {
+    this.content.addHistory({ ns, key, locale, value, actor, at, reason }, this.limits.historyKeep);
+  }
+
+  // ---- history
+
+  /**
+   * One page of a key's value history, newest first.
+   * @param {string} ns @param {string} key
+   * @param {{ locale?: string, before?: number, limit: number }} q
+   */
+  history(ns, key, { locale, before, limit }) {
+    this.key(ns, key);
+    return this.content.history(ns, key, { locale: locale === undefined ? undefined : this.localeOf(ns, locale), before, limit });
   }
 
   // ---- review
@@ -379,7 +403,7 @@ export class ContentService {
           this.content.insertKey(ns, key, '', now);
           count++;
         }
-        const result = this.#setValue(row, key, locale, value, actor, now);
+        const result = this.#setValue(row, key, locale, value, actor, now, 'import');
         if (typeof result === 'object') reject(key, result.reason);
         else report[result]++;
       }
@@ -492,6 +516,9 @@ export class ContentService {
    * @param {string} ns @param {ReleaseContent} content @param {string} actor @param {number} now @param {number} release
    */
   #restoreDraft(ns, content, actor, now, release) {
+    const before = new Map(this.content.translationsOfNamespace(ns).map((t) => [`${t.key}\u0000${t.locale}`, t.value]));
+    const keysBefore = this.content.allKeys(ns).map((k) => k.key);
+    const localesBefore = this.content.locales(ns).map((l) => l.locale);
     for (const k of this.content.allKeys(ns)) this.content.deleteKey(ns, k.key);
     for (const l of this.content.locales(ns)) this.content.deleteLocale(ns, l.locale);
     const row = this.namespace(ns);
@@ -503,7 +530,17 @@ export class ContentService {
       for (const [locale, value] of Object.entries(k.values)) {
         this.content.upsertTranslation({ ns, key, locale, value, placeholders: Placeholders.of(value, locale), updated_by: actor, updated_at: now });
         this.content.setReview(ns, key, locale, { review: 'approved', by: actor, at: now, note: `restored from release ${release}` });
+        const id = `${key}\u0000${locale}`;
+        if (before.get(id) !== value) this.#history(ns, key, locale, value, actor, now, 'restore');
+        before.delete(id);
       }
+    }
+    // History follows the draft: gone keys and locales lose theirs, a value gone from a kept key and locale is recorded as removed.
+    for (const key of keysBefore) if (!content.keys[key]) this.content.deleteKeyHistory(ns, key);
+    for (const locale of localesBefore) if (!content.locales.some((l) => l.locale === locale)) this.content.deleteLocaleHistory(ns, locale);
+    for (const id of before.keys()) {
+      const [key, locale] = id.split('\u0000');
+      if (content.keys[key] && content.locales.some((l) => l.locale === locale)) this.#history(ns, key, locale, null, actor, now, 'restore');
     }
     this.content.touch(ns, now);
   }

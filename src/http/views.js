@@ -43,6 +43,11 @@ export class Views {
     };
   }
 
+  /** @param {import('../types.js').HistoryRow} h */
+  static history(h) {
+    return { id: Number(h.id), locale: h.locale, value: h.value, actor: h.actor, at: Views.iso(h.at), reason: h.reason };
+  }
+
   /** @param {ReleaseRow} r */
   static release(r) {
     return { number: Number(r.number), note: r.note, rollbackOf: r.rollback_of === null ? null : Number(r.rollback_of), keys: Number(r.key_count), createdBy: r.created_by, createdAt: Views.iso(r.created_at) };

@@ -82,6 +82,7 @@ export class Config {
         maxLocalesPerNamespace: r.integer('MAX_LOCALES_PER_NAMESPACE', 50, { min: 1, max: 500 }),
         releaseRetention: r.integer('RELEASE_RETENTION', 100, { min: 1 }),
         publishRequiresReview: r.boolean('PUBLISH_REQUIRES_REVIEW', false),
+        historyKeep: r.integer('HISTORY_KEEP', 50, { min: 1, max: 10_000 }),
       },
     });
   }

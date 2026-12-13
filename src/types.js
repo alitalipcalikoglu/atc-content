@@ -19,6 +19,7 @@
  * @property {number} maxLocalesPerNamespace
  * @property {number} releaseRetention        Releases kept per namespace; older ones are pruned on publish.
  * @property {boolean} publishRequiresReview  Only approved values may be published.
+ * @property {number} historyKeep             History entries kept per key and locale.
  */
 
 /**
@@ -85,6 +86,21 @@
  * @property {string|null} reviewed_by
  * @property {number|null} reviewed_at
  * @property {string|null} review_note
+ */
+
+/** @typedef {'edit'|'import'|'remove'|'restore'|'mt'} HistoryReason */
+
+/**
+ * One change to a draft value.
+ * @typedef {object} HistoryRow
+ * @property {number} id
+ * @property {string} ns
+ * @property {string} key
+ * @property {string} locale
+ * @property {string|null} value   null = removed.
+ * @property {string} actor
+ * @property {number} at
+ * @property {HistoryReason} reason
  */
 
 /**

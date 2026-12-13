@@ -73,5 +73,20 @@ export class Database extends CoreDatabase {
     ALTER TABLE translations ADD COLUMN review_note TEXT;
     CREATE INDEX translations_review ON translations (ns, review);
     `,
+    `
+    -- Every change to a draft value: who, when, why. value NULL = the value was removed. The newest
+    -- HISTORY_KEEP entries are kept per (ns, key, locale); deleting the key or locale deletes its history.
+    CREATE TABLE translation_history (
+      id     INTEGER PRIMARY KEY AUTOINCREMENT,
+      ns     TEXT NOT NULL REFERENCES namespaces(name) ON DELETE CASCADE,
+      key    TEXT NOT NULL,
+      locale TEXT NOT NULL,
+      value  TEXT,
+      actor  TEXT NOT NULL,
+      at     INTEGER NOT NULL,
+      reason TEXT NOT NULL
+    );
+    CREATE INDEX translation_history_key ON translation_history (ns, key, locale, id);
+    `,
   ];
 }

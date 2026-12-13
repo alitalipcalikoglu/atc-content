@@ -3,6 +3,7 @@
 /** @typedef {import('../types.js').LocaleRow} LocaleRow */
 /** @typedef {import('../types.js').KeyRow} KeyRow */
 /** @typedef {import('../types.js').TranslationRow} TranslationRow */
+/** @typedef {import('../types.js').HistoryRow} HistoryRow */
 
 /** Persistence for the draft: namespaces, their locales, keys and per-locale values. */
 export class ContentStore {
@@ -43,6 +44,11 @@ export class ContentStore {
       trOfLocale: db.prepare(`SELECT ${T} FROM translations WHERE ns = ? AND locale = ? ORDER BY key`),
       trOfNs: db.prepare(`SELECT ${T} FROM translations WHERE ns = ? ORDER BY key, locale`),
       deleteTr: db.prepare('DELETE FROM translations WHERE ns = ? AND key = ? AND locale = ?'),
+      addHistory: db.prepare('INSERT INTO translation_history (ns, key, locale, value, actor, at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+      pruneHistory: db.prepare(`DELETE FROM translation_history WHERE ns = ? AND key = ? AND locale = ? AND id <= (
+        SELECT id FROM translation_history WHERE ns = ? AND key = ? AND locale = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`),
+      deleteKeyHistory: db.prepare('DELETE FROM translation_history WHERE ns = ? AND key = ?'),
+      deleteLocaleHistory: db.prepare('DELETE FROM translation_history WHERE ns = ? AND locale = ?'),
       // Missing: (key, locale) pairs without a value. Mismatched: values whose placeholder set
       // differs from the default locale's value for the same key.
       missing: db.prepare(`SELECT l.locale AS locale, COUNT(*) AS n FROM keys k JOIN locales l ON l.ns = k.ns
@@ -219,6 +225,41 @@ export class ContentStore {
   /** @param {string} ns @param {string} key @param {string} locale */
   deleteTranslation(ns, key, locale) {
     return Number(this.stmt.deleteTr.run(ns, key, locale).changes) > 0;
+  }
+
+  /**
+   * Append one entry to a value's history and drop the entries beyond the newest `keep`.
+   * @param {Omit<HistoryRow, 'id'>} h @param {number} keep
+   */
+  addHistory(h, keep) {
+    this.stmt.addHistory.run(h.ns, h.key, h.locale, h.value, h.actor, h.at, h.reason);
+    this.stmt.pruneHistory.run(h.ns, h.key, h.locale, h.ns, h.key, h.locale, keep);
+  }
+
+  /**
+   * One page of a key's history, newest first.
+   * @param {string} ns @param {string} key
+   * @param {{ locale?: string, before?: number, limit: number }} q
+   * @returns {HistoryRow[]}
+   */
+  history(ns, key, { locale, before, limit }) {
+    const where = ['ns = ?', 'key = ?'];
+    /** @type {(string|number)[]} */
+    const args = [ns, key];
+    if (locale) { where.push('locale = ?'); args.push(locale); }
+    if (before !== undefined) { where.push('id < ?'); args.push(before); }
+    args.push(limit);
+    return /** @type {HistoryRow[]} */ (this.db.prepare(`SELECT id, ns, key, locale, value, actor, at, reason FROM translation_history WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args));
+  }
+
+  /** @param {string} ns @param {string} key */
+  deleteKeyHistory(ns, key) {
+    this.stmt.deleteKeyHistory.run(ns, key);
+  }
+
+  /** @param {string} ns @param {string} locale */
+  deleteLocaleHistory(ns, locale) {
+    this.stmt.deleteLocaleHistory.run(ns, locale);
   }
 
   /** @param {string} ns @param {string} key @param {string} locale @param {{ review: 'approved'|'rejected', by: string, at: number, note: string|null }} r */

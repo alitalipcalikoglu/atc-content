@@ -6,6 +6,7 @@ import { createErrorHandler, registerInfo, registerOpenApi, registerProbes, regi
 import { Idempotency } from '@atc-web/atc-service-core/idempotency';
 import { ContentError } from '../domain/errors.js';
 import { Actor } from './actor.js';
+import { Cursors } from './cursors.js';
 import { ApiKeyAuth } from './api-key-auth.js';
 import { Schemas } from './schemas.js';
 import { Views } from './views.js';
@@ -160,6 +161,14 @@ export class ContentApi {
     });
 
     api.get('/namespaces/:ns/keys/:key', { ...read, schema: { params: Schemas.keyParams } }, async (request) => ({ key: keyView(p(request).ns, p(request).key) }));
+
+    api.get('/namespaces/:ns/keys/:key/history', { ...read, schema: { params: Schemas.keyParams, querystring: Schemas.historyQuery } }, async (request) => {
+      const q = /** @type {{ locale?: string, limit?: string, cursor?: string }} */ (request.query);
+      const limit = q.limit ? Number(q.limit) : 50;
+      const rows = s.history(p(request).ns, p(request).key, { locale: q.locale, before: Cursors.id(q.cursor), limit: limit + 1 });
+      const page = rows.slice(0, limit);
+      return { items: page.map(Views.history), nextCursor: rows.length > limit ? Cursors.ofId(page.at(-1)) : null };
+    });
 
     api.put('/namespaces/:ns/keys/:key', { config: { audit: AuditClient.route('atc-content.key.upsert', keyTarget, (r, b) => ({ created: b.created, locales: Object.keys(/** @type {any} */ (r.body)?.values ?? {}), description: /** @type {any} */ (r.body)?.description !== undefined })) }, ...write, schema: { params: Schemas.keyParams, body: Schemas.putKey } }, async (request, reply) => {
       const { created, mismatched } = s.upsertKey(p(request).ns, p(request).key, /** @type {any} */ (request.body ?? {}), actor(request));
