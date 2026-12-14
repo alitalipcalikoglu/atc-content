@@ -41,12 +41,12 @@ npm run typecheck
 - **Key**: `[a-z0-9][a-z0-9._-]{0,127}`, optional description, one value per locale.
 - **Messages**: ICU MessageFormat. Simple `{name}` (letters, digits, `_`), formatted `{n, number}`, `{d, date, short}`, and complex `{count, plural, one {# item} other {# items}}`, `{rank, selectordinal, …}`, `{gender, select, female {…} other {…}}` with nested messages. Values are stored and served as written; clients format them with their ICU library. The service parses them: a complex argument needs `other`, plural and ordinal categories must exist in the value's locale (CLDR: `few` is valid in `pl`, not in `en`), braces must balance (`400 INVALID_MESSAGE`). A `{` that does not start an argument (`{ x`, `{1}`) and `'{quoted}'` text stay literal.
 - **Placeholders**: the argument names of a message, nested ones included. A value in any locale other than the default must use exactly the default value's placeholder set (`PLACEHOLDER_MISMATCH`) and needs a default value (`DEFAULT_REQUIRED`). Changing the default's placeholders is allowed; drifted values are reported and block publishing until fixed.
-- **Review**: every value is `pending`, `approved` or `rejected`. `POST /v1/namespaces/:ns/review` approves or rejects values; whoever wrote a value cannot review it (actors are compared, so console admins named in `X-Actor` count as people), and any later change puts it back to `pending`. Approving needs a key with at least the `REVIEWER_ROLE` role (default `readwrite`); rejecting needs `write`. A value (review id `<key>:<locale>`) can be assigned to a person, and `GET /v1/reviews` lists each reviewer's queue across namespaces. With `PUBLISH_REQUIRES_REVIEW=true` only a draft whose every value is approved can be published; otherwise review is informational.
+- **Review**: every value is `pending`, `approved` or `rejected`. `POST /v1/namespaces/:ns/review` approves or rejects values; whoever wrote a value cannot review it (actors are compared, so console admins named in `X-Actor` count as people), and any later change puts it back to `pending`. Every verdict (approve or reject) needs a key with at least the `REVIEWER_ROLE` role (default `readwrite`), and so does a rollback with `restoreDraft: true`, which brings the values back approved. A value (review id `<key>:<locale>`) can be assigned to a person, and `GET /v1/reviews` lists each reviewer's queue across namespaces. With `PUBLISH_REQUIRES_REVIEW=true` only a draft whose every value is approved can be published; otherwise review is informational.
 - **Draft and releases**: every edit changes the draft. `publish` snapshots the whole namespace as release N+1 (immutable). `rollback` publishes an earlier release's content as a new release (optionally replacing the draft too; restored values come back `approved`, since they had been published, with the release noted in the review). The newest `RELEASE_RETENTION` releases are kept. A rollback release holds its own copy of the content, so it keeps working after the release it rolled back to is pruned; its `rollbackOf` then names a number that answers `404 RELEASE_NOT_FOUND`.
 - **History**: every change to a draft value (edit, import, removal, MT suggestion, restore by rollback) is appended to the key's history with the value, actor, time and reason; the newest `HISTORY_KEEP` entries are kept per key and locale. Deleting a key or locale deletes its history.
 - **Comments**: a thread per key (text up to 2 000 characters, optional `mediaId` of a screenshot in atc-media; the service stores the id and never fetches it). Its author or an `admin` key may delete a comment. At most 1 000 per key; deleting the key deletes them.
 - **Machine translation (optional)**: with `MT_URL` and `MT_API_KEY` set, `POST /v1/namespaces/:ns/keys/:key/mt { target }` sends the key's default-locale value to the hook and stores the answer as a `pending` value with `origin: 'mt'`, under the same ICU and placeholder checks as any write. Without them the route answers `503 MT_UNAVAILABLE` and `/v1/info` does not list `machine-translation`.
-- **Translation memory**: `GET /v1/tm` suggests existing translations for a source text: values in the source locale across every namespace the key may reach, scored by trigram Dice similarity (≥ 0.5, best 10), each with the same key's target-locale value. Suggestions only; nothing is written. The trigram index lives in SQLite next to the values and follows every write.
+- **Translation memory**: `GET /v1/tm` suggests existing translations for a source text: values in the source locale across every namespace the key may reach, scored by trigram Dice similarity (≥ 0.5, best 10), each with the same key's target-locale value. Suggestions only; nothing is written. The trigram index lives in SQLite next to the values and follows every write; a query first keeps only values that share enough trigrams to reach 0.5 (counted on the index), then scores those few exactly, so 40 000 values answer within about 100 ms.
 - **Bundle**: the latest release for one locale, each key resolved along the locale's chain, as a flat `{ key: string }` map.
 
 ## API
@@ -69,14 +69,14 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | GET | `/v1/namespaces/:ns/keys/:key/history` | read | Value changes newest first: `{ id, locale, value, actor, at, reason }`; `locale`, `limit`, `cursor` |
 | POST | `/v1/namespaces/:ns/import` | write | Load flat or nested JSON into one locale; `mode: merge` (default) or `replace` (drops what the file lacks, reported as `removed`); `?dryRun=true` reports without storing |
 | GET | `/v1/namespaces/:ns/export/:locale` | read | One locale's own values; `source=draft\|published`, `format=flat\|nested` |
-| POST | `/v1/namespaces/:ns/review` | write (approve: `REVIEWER_ROLE`) | `{ decision: approve\|reject, note?, items: [{ key, locale, value? }] }` → `{ updated, skipped: [{ key, locale, code, reason }] }` |
+| POST | `/v1/namespaces/:ns/review` | `REVIEWER_ROLE` | `{ decision: approve\|reject, note?, items: [{ key, locale, value? }] }` → `{ updated, skipped: [{ key, locale, code, reason }] }` |
 | PATCH | `/v1/namespaces/:ns/reviews/:id` | write | `{ assignee }` (or `null`) on one value; `id` is `<key>:<locale>` |
 | GET | `/v1/reviews` | read | Values across namespaces as review items; `assignee`, `state`, `namespace`, `limit`, `cursor` |
 | POST | `/v1/namespaces/:ns/publish` | write | Draft to release N+1; `409 UNPUBLISHABLE` with the problems while values drifted |
 | POST | `/v1/namespaces/:ns/rollback` | write | `{ release, restoreDraft? }`: earlier content as a new release |
 | GET | `/v1/namespaces/:ns/releases`, `/v1/namespaces/:ns/releases/:number` | read | Release history; one release with content |
 | GET | `/v1/namespaces/:ns/releases/:a/diff/:b` | read | `{ added, removed, changed: [{ key, locale, from, to }], truncated }` from release `a` to `b`, at most 10 000 entries |
-| GET | `/v1/bundles/:ns/:locale` | read, or none when public | Published, fallback-resolved strings; `ETag` / `If-None-Match` and `Last-Modified` / `If-Modified-Since` → `304`, `Cache-Control: public, max-age=60` |
+| GET | `/v1/bundles/:ns/:locale` | read, or none when public | Published, fallback-resolved strings; strong `ETag` / `If-None-Match` → `304` (no `Last-Modified`), `Cache-Control: public, max-age=60` |
 | GET | `/v1/tm` | read | Translation memory: `q`, `source`, `target`, `limit` (≤ 10) → `{ items: [{ namespace, key, score, source, target, targetReview }], nextCursor: null }` |
 | GET | `/v1/stats` | read | Totals (namespaces, keys, locales, missing, mismatched, releases, last publish) and one row per namespace |
 
@@ -95,7 +95,7 @@ Keep the `ETag` and send it as `If-None-Match`; an unchanged release answers `30
 
 ## Conventions
 
-- Lists answer `{ items, nextCursor }`; pass `nextCursor` back as `cursor`. `GET /v1/namespaces` pages by name (`limit` default 200, max 500; a namespace-scoped key only ever sees its own names); releases page newest first. Namespace names, keys and release numbers are natural keys.
+- Lists answer `{ items, nextCursor }`; pass `nextCursor` back as `cursor`. `GET /v1/namespaces` pages by name (`limit` default 200, max 500; a namespace-scoped key only ever sees its own names); releases page newest first. Every cursor is opaque (base64url); an edited or foreign one is `400 INVALID_CURSOR`.
 - Namespace creation, import, publish, review and rollback honour `Idempotency-Key`: a repeat with the same key (per API key and caller — the console's `X-Actor` counts — for 24 h) replays the first 2xx answer with `Idempotent-Replayed: true`; another body is `409 IDEMPOTENCY_MISMATCH`.
 
 ## Examples
@@ -119,12 +119,12 @@ All configuration is environment variables; see [.env.example](.env.example) for
 | `MAX_KEYS_PER_NAMESPACE`, `MAX_LOCALES_PER_NAMESPACE` | `20000`, `50` | Size limits |
 | `RELEASE_RETENTION` | `100` | Releases kept per namespace |
 | `PUBLISH_REQUIRES_REVIEW` | `false` | Publishing needs every draft value approved by someone other than its writer |
-| `REVIEWER_ROLE` | `readwrite` | Minimum key role that may approve values: `write`, `readwrite` or `admin` (order `read` < `write` < `readwrite` < `admin`) |
+| `REVIEWER_ROLE` | `readwrite` | Minimum key role that may approve or reject values (and roll back with `restoreDraft`): `write`, `readwrite` or `admin` (order `read` < `write` < `readwrite` < `admin`) |
 | `HISTORY_KEEP` | `50` | History entries kept per key and locale (1 to 10 000); older ones are deleted on write |
 | `MT_URL`, `MT_API_KEY` | empty | Machine translation hook (both or neither): full endpoint URL, https (http only with `ALLOW_INSECURE_URLS=true`), called with `Authorization: Bearer MT_API_KEY` |
 | `MT_ALLOWED_HOSTS` | the host of `MT_URL` | Hosts (or parent domains) the hook may be on; `MT_URL` must match one |
 | `MT_ALLOW_PRIVATE` | `false` | Allow the hook to resolve to private or loopback addresses (an on-premises MT server) |
-| `MT_TIMEOUT_MS` | `5000` | One hook call, 500 to 30 000 ms, no retry. Above 5 000 it lengthens the shutdown budget: raise PM2 `kill_timeout` with it |
+| `MT_TIMEOUT_MS` | `5000` | One hook call, 500 to 30 000 ms, no retry; DNS lookup, connect and response share this one budget. Above 5 000 it lengthens the shutdown budget: raise PM2 `kill_timeout` with it |
 | `TRUST_PROXY` | `false` | Trust `X-Forwarded-*` and `traceparent` from a reverse proxy |
 | `TLS_CERT_PATH`, `TLS_KEY_PATH` | empty | Serve HTTPS directly (both or neither) |
 | `WEBHOOK_OUT_URL`, `WEBHOOK_OUT_API_KEY`, `WEBHOOK_OUT_TIMEOUT_MS` | empty, empty, `5000` | Publish events to atc-webhook-out (URL and key both or neither; a `publish` key) |

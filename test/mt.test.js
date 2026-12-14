@@ -20,6 +20,8 @@ function hook(answer) {
   const fetchImpl = /** @type {typeof fetch} */ (async (url, init) => { calls.push({ url: String(url), init: /** @type {RequestInit} */ (init) }); return answer(JSON.parse(String(init?.body))); });
   return { calls, fetchImpl };
 }
+/** @param {MtClient} c @param {string} reason */
+const failsWith = async (c, reason) => assert.rejects(c.translate({ source: 'x', sourceLocale: 'en', targetLocale: 'tr' }), (e) => e instanceof ContentError && e.code === 'MT_FAILED' && e.statusCode === 502 && /** @type {any} */ (e.details).reason === reason);
 const json = (/** @type {unknown} */ body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 test('Config: MT_* both or neither, https or ALLOW_INSECURE_URLS, host allowlist, timeout range; forceExitMs follows MT_TIMEOUT_MS', () => {
@@ -52,7 +54,6 @@ test('MtClient: posts { source, sourceLocale, targetLocale } with the bearer key
   assert.equal(ok.calls[0].init.redirect, 'error', 'redirects are not followed');
 
   /** @param {MtClient} c @param {string} reason */
-  const failsWith = async (c, reason) => assert.rejects(c.translate({ source: 'x', sourceLocale: 'en', targetLocale: 'tr' }), (e) => e instanceof ContentError && e.code === 'MT_FAILED' && e.statusCode === 502 && /** @type {any} */ (e.details).reason === reason);
   await failsWith(new MtClient(target, { fetch: hook(() => json({ error: 'down' }, 503)).fetchImpl, lookup: publicLookup }), 'HTTP_503');
   await failsWith(new MtClient(target, { fetch: hook(() => json({ text: 'wrong field' })).fetchImpl, lookup: publicLookup }), 'BAD_RESPONSE');
   await failsWith(new MtClient(target, { fetch: hook(() => json({ translation: '' })).fetchImpl, lookup: publicLookup }), 'BAD_RESPONSE');
@@ -66,6 +67,27 @@ test('MtClient: posts { source, sourceLocale, targetLocale } with the bearer key
     init?.signal?.addEventListener('abort', () => { clearTimeout(socket); reject(Object.assign(new Error('aborted'), { name: 'TimeoutError' })); });
   }));
   await failsWith(new MtClient({ ...target, timeoutMs: 50 }, { fetch: slow, lookup: publicLookup }), 'TIMEOUT');
+});
+
+test('MtClient: the DNS lookup runs inside MT_TIMEOUT_MS; a hung resolver times out, a slow one shortens the call', async () => {
+  const target = { url: MT.MT_URL, apiKey: MT.MT_API_KEY, timeoutMs: 600, allowedHosts: ['mt.example.com'], allowPrivate: false };
+  const ok = hook(() => json({ translation: 'Merhaba' }));
+  // A resolver that never answers; the timer stands in for the pending getaddrinfo call.
+  const hung = /** @type {any} */ (() => new Promise(() => { setTimeout(() => {}, 2_000); }));
+  const started = Date.now();
+  await failsWith(new MtClient(target, { fetch: ok.fetchImpl, lookup: hung }), 'TIMEOUT');
+  const took = Date.now() - started;
+  assert.ok(took >= 550 && took < 1_500, `ended at the deadline (${took} ms)`);
+  assert.equal(ok.calls.length, 0, 'nothing is sent without a resolved address');
+
+  // 400 ms of lookup leaves 200 ms of the 600 ms budget: a 300 ms answer is too late.
+  const slowLookup = /** @type {any} */ (() => new Promise((resolve) => setTimeout(() => resolve([{ address: '93.184.216.34', family: 4 }]), 400)));
+  const late = /** @type {typeof fetch} */ ((_url, init) => new Promise((resolve, reject) => {
+    const answer = setTimeout(() => resolve(json({ translation: 'late' })), 300);
+    init?.signal?.addEventListener('abort', () => { clearTimeout(answer); reject(Object.assign(new Error('aborted'), { name: 'TimeoutError' })); });
+  }));
+  await failsWith(new MtClient(target, { fetch: late, lookup: slowLookup }), 'TIMEOUT');
+  await assert.doesNotReject(new MtClient(target, { fetch: ok.fetchImpl, lookup: slowLookup }).translate({ source: 'x', sourceLocale: 'en', targetLocale: 'tr' }), 'within the budget the call succeeds');
 });
 
 test('API: POST .../keys/:key/mt stores a pending mt value; 503 without MT_URL; overwrite, placeholders, four eyes, audit', async (t) => {

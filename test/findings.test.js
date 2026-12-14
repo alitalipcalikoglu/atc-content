@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Cursor } from '@atc-web/atc-service-core/pagination';
 import { ContentError } from '../src/domain/errors.js';
 import { READ_KEY, RW_KEY, bearer, buildApp, testService, tickingClock } from './helpers.js';
 
@@ -40,18 +41,26 @@ test('API: GET /v1/namespaces is cursor-paged by name and filtered by key scope 
   const { app } = await buildApp({ CONTENT_API_KEYS: `console:${RW_KEY},site:${SCOPED}:read:b+d,viewer:${READ_KEY}:read` });
   t.after(() => app.close());
   for (const name of ['a', 'b', 'c', 'd', 'e']) await app.inject({ method: 'POST', url: '/v1/namespaces', headers: bearer(RW_KEY), payload: { name, defaultLocale: 'en' } });
+  const names = (/** @type {any} */ r) => r.json().items.map((/** @type {any} */ n) => n.name);
   let res = await app.inject({ url: '/v1/namespaces?limit=2', headers: bearer(READ_KEY) });
-  assert.deepEqual([res.json().items.map((/** @type {any} */ n) => n.name), res.json().nextCursor], [['a', 'b'], 'b']);
-  res = await app.inject({ url: '/v1/namespaces?limit=2&cursor=b', headers: bearer(READ_KEY) });
-  assert.deepEqual([res.json().items.map((/** @type {any} */ n) => n.name), res.json().nextCursor], [['c', 'd'], 'd']);
-  res = await app.inject({ url: '/v1/namespaces?limit=2&cursor=d', headers: bearer(READ_KEY) });
-  assert.deepEqual([res.json().items.map((/** @type {any} */ n) => n.name), res.json().nextCursor], [['e'], null]);
+  assert.deepEqual([names(res), res.json().nextCursor], [['a', 'b'], Cursor.encode({ n: 'b' })], 'opaque cursor');
+  res = await app.inject({ url: `/v1/namespaces?limit=2&cursor=${res.json().nextCursor}`, headers: bearer(READ_KEY) });
+  assert.deepEqual(names(res), ['c', 'd']);
+  res = await app.inject({ url: `/v1/namespaces?limit=2&cursor=${res.json().nextCursor}`, headers: bearer(READ_KEY) });
+  assert.deepEqual([names(res), res.json().nextCursor], [['e'], null]);
   res = await app.inject({ url: '/v1/namespaces?limit=1', headers: bearer(SCOPED) });
-  assert.deepEqual([res.json().items.map((/** @type {any} */ n) => n.name), res.json().nextCursor], [['b'], 'b'], 'scoped pages hold only reachable names');
-  res = await app.inject({ url: '/v1/namespaces?limit=1&cursor=b', headers: bearer(SCOPED) });
-  assert.deepEqual([res.json().items.map((/** @type {any} */ n) => n.name), res.json().nextCursor], [['d'], null]);
+  assert.deepEqual(names(res), ['b'], 'scoped pages hold only reachable names');
+  res = await app.inject({ url: `/v1/namespaces?limit=1&cursor=${res.json().nextCursor}`, headers: bearer(SCOPED) });
+  assert.deepEqual([names(res), res.json().nextCursor], [['d'], null]);
   assert.equal((await app.inject({ url: '/v1/namespaces?limit=501', headers: bearer(READ_KEY) })).json().error.code, 'VALIDATION_FAILED');
-  assert.equal((await app.inject({ url: '/v1/namespaces?cursor=Bad!', headers: bearer(READ_KEY) })).json().error.code, 'VALIDATION_FAILED');
+  for (const bad of ['b', 'Bad!', Cursor.encode({ id: 3 }), Cursor.encode({ n: '' })]) {
+    const r = await app.inject({ url: `/v1/namespaces?cursor=${encodeURIComponent(bad)}`, headers: bearer(READ_KEY) });
+    assert.deepEqual([r.statusCode, r.json().error.code], [400, 'INVALID_CURSOR'], `cursor ${bad}`);
+  }
+  for (const url of ['/v1/namespaces/a/keys?cursor=greeting', '/v1/namespaces/a/releases?cursor=2']) {
+    const r = await app.inject({ url, headers: bearer(READ_KEY) });
+    assert.deepEqual([r.statusCode, r.json().error.code], [400, 'INVALID_CURSOR'], `old readable cursor on ${url}`);
+  }
 });
 
 test('prune vs rollback_of: a release keeps naming the release it rolled back to after that one is pruned', () => {

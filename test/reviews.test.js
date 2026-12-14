@@ -73,22 +73,54 @@ test('API: PATCH .../reviews/:id and GET /v1/reviews across namespaces with scop
   const denied = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: bearer(WRITE_KEY), payload: { decision: 'approve', items: 'not even valid' } });
   assert.deepEqual([denied.statusCode, denied.json().error.code], [403, 'FORBIDDEN'], 'the reviewer-role check runs before body validation');
   const reject = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: bearer(WRITE_KEY), payload: { decision: 'reject', items: [{ key: 'a', locale: 'en' }] } });
-  assert.equal(reject.json().updated, 1, 'rejecting needs only the write role');
+  assert.deepEqual([reject.statusCode, reject.json().error.code], [403, 'FORBIDDEN'], 'rejecting is a verdict too: it needs REVIEWER_ROLE');
 });
 
-test('reviewer gate fails closed: below REVIEWER_ROLE every decision other than "reject" is refused before validation', async (t) => {
+test('reviewer gate: below REVIEWER_ROLE every verdict (approve, reject, anything) is refused before validation', async (t) => {
+  const { app } = await buildApp();
+  t.after(() => app.close());
+  const h = bearer(RW_KEY);
+  await app.inject({ method: 'POST', url: '/v1/namespaces', headers: h, payload: { name: 'web', defaultLocale: 'en' } });
+  await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/a', headers: bearer(WRITE_KEY), payload: { values: { en: 'A' } } });
+  const post = (/** @type {Record<string, string>} */ headers, /** @type {unknown} */ decision) => app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers, payload: { decision, items: [{ key: 'a', locale: 'en' }] } });
+  for (const decision of ['approve', 'reject', ['approve'], 'maybe']) {
+    const res = await post(bearer(WRITE_KEY), decision);
+    assert.deepEqual([res.statusCode, res.json().error.code], [403, 'FORBIDDEN'], `${JSON.stringify(decision)} with a write key`);
+  }
+  let res = await post(h, ['approve']);
+  assert.deepEqual([res.statusCode, res.json().error.code], [400, 'VALIDATION_FAILED'], 'a reviewer-role key with a malformed decision gets the schema error');
+  res = await post(h, 'reject');
+  assert.deepEqual([res.statusCode, res.json().updated], [200, 1], 'a reviewer-role key rejects');
+});
+
+test('REVIEWER_ROLE: lowered to write, a write key approves and rejects; raised to admin, readwrite cannot reject', async (t) => {
+  const ADMIN = 'a'.repeat(40);
+  const keys = `console:${RW_KEY},root:${ADMIN}:admin,translator:${WRITE_KEY}:write`;
+  for (const [role, key, status] of /** @type {const} */ ([['write', WRITE_KEY, 200], ['admin', RW_KEY, 403], ['admin', ADMIN, 200]])) {
+    const { app } = await buildApp({ CONTENT_API_KEYS: keys, REVIEWER_ROLE: role });
+    t.after(() => app.close());
+    await app.inject({ method: 'POST', url: '/v1/namespaces', headers: bearer(ADMIN), payload: { name: 'web', defaultLocale: 'en' } });
+    await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/a', headers: { ...bearer(ADMIN), 'x-actor': 'dev' }, payload: { values: { en: 'A' } } });
+    for (const decision of ['reject', 'approve']) {
+      const res = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: { ...bearer(key), 'x-actor': 'lead' }, payload: { decision, items: [{ key: 'a', locale: 'en' }] } });
+      assert.equal(res.statusCode, status, `REVIEWER_ROLE=${role}, ${decision}`);
+    }
+  }
+});
+
+test('REVIEWER_ROLE gates a rollback that restores the draft (values come back approved); a plain rollback needs write', async (t) => {
   const { app } = await buildApp();
   t.after(() => app.close());
   const h = bearer(RW_KEY);
   await app.inject({ method: 'POST', url: '/v1/namespaces', headers: h, payload: { name: 'web', defaultLocale: 'en' } });
   await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/a', headers: h, payload: { values: { en: 'A' } } });
-  const post = (/** @type {Record<string, string>} */ headers, /** @type {unknown} */ decision) => app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers, payload: { decision, items: [{ key: 'a', locale: 'en' }] } });
-  let res = await post(bearer(WRITE_KEY), ['approve']);
-  assert.deepEqual([res.statusCode, res.json().error.code], [403, 'FORBIDDEN'], 'a non-string decision is refused, not passed to validation');
-  res = await post(bearer(WRITE_KEY), 'approve');
-  assert.deepEqual([res.statusCode, res.json().error.code], [403, 'FORBIDDEN']);
-  res = await post(bearer(WRITE_KEY), 'reject');
-  assert.deepEqual([res.statusCode, res.json().updated], [200, 1], 'reject passes with the write role');
-  res = await post(h, ['approve']);
-  assert.deepEqual([res.statusCode, res.json().error.code], [400, 'VALIDATION_FAILED'], 'a reviewer-role key with a malformed decision gets the schema error');
+  await app.inject({ method: 'POST', url: '/v1/namespaces/web/publish', headers: h, payload: {} });
+  const rollback = (/** @type {string} */ key, /** @type {Record<string, unknown>} */ body) => app.inject({ method: 'POST', url: '/v1/namespaces/web/rollback', headers: bearer(key), payload: body });
+  for (const restoreDraft of [true, 'yes', 1]) {
+    const res = await rollback(WRITE_KEY, { release: 1, restoreDraft });
+    assert.deepEqual([res.statusCode, res.json().error.code], [403, 'FORBIDDEN'], `restoreDraft ${JSON.stringify(restoreDraft)} with a write key`);
+  }
+  assert.equal((await rollback(WRITE_KEY, { release: 1 })).statusCode, 201);
+  assert.equal((await rollback(WRITE_KEY, { release: 1, restoreDraft: false })).statusCode, 201);
+  assert.equal((await rollback(RW_KEY, { release: 1, restoreDraft: true })).statusCode, 201);
 });

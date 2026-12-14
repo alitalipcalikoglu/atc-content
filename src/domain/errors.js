@@ -20,7 +20,6 @@ export class ContentError extends Error {
     NESTED_CONFLICT: 409,
     UNPUBLISHABLE: 409,
     LIMIT_EXCEEDED: 409,
-    INVALID_CURSOR: 400,
     FORBIDDEN: 403,
     COMMENT_NOT_FOUND: 404,
     REVIEW_NOT_FOUND: 404,

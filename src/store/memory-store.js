@@ -48,20 +48,44 @@ export class MemoryStore {
   }
 
   /**
+   * Fewest grams a value with `size` distinct grams must share with the query to reach Dice `min`:
+   * 2s / (a + b) ≥ min and b ≥ s give s ≥ min·a / (2 − min). Used as the candidate pre-filter.
+   * @param {number} size query gram count @param {number} min
+   */
+  static minShared(size, min) {
+    return Math.max(1, Math.ceil((min * size) / (2 - min) - 1e-9));
+  }
+
+  /**
+   * SQL of the candidate query: values of `locale` that share at least `minShared` grams with the
+   * query, counted on the `tm_grams` primary key (locale, gram, ...) alone. Exposed for the
+   * query-plan test. @param {number} grams @param {number} scoped namespaces in scope (0 = all)
+   */
+  static candidateSql(grams, scoped) {
+    const scope = scoped ? ` AND ns IN (${Array(scoped).fill('?').join(', ')})` : '';
+    return `SELECT ns, key, COUNT(*) AS shared FROM tm_grams
+      WHERE locale = ? AND gram IN (${Array(grams).fill('?').join(', ')})${scope}
+      GROUP BY ns, key HAVING COUNT(*) >= ?`;
+  }
+
+  /**
    * Keys whose `source` value is similar to `query` (Dice ≥ `min`) and that have a `target` value,
-   * best first.
+   * best first. Two steps in one statement: the candidate pre-filter groups the matching gram rows
+   * and keeps values sharing enough grams ({@link MemoryStore.minShared}); only those few are joined
+   * to their gram count for the exact Dice score and checked for a `target` value.
    * @param {{ query: string, source: string, target: string, only: string[]|null, min: number, limit: number }} q
    * @returns {{ ns: string, key: string, score: number }[]}
    */
   matches({ query, source, target, only, min, limit }) {
     const grams = [...Trigrams.of(query)].slice(0, MemoryStore.MAX_QUERY_GRAMS);
     if (grams.length === 0 || (only && only.length === 0)) return [];
-    const scope = only ? ` AND g.ns IN (${only.map(() => '?').join(', ')})` : '';
-    const sql = `SELECT g.ns AS ns, g.key AS key, 2.0 * COUNT(*) / (e.grams + ?) AS score
-      FROM tm_grams g JOIN tm_entries e ON e.ns = g.ns AND e.key = g.key AND e.locale = g.locale
-      WHERE g.locale = ? AND g.gram IN (${grams.map(() => '?').join(', ')})${scope}
-        AND EXISTS (SELECT 1 FROM translations t WHERE t.ns = g.ns AND t.key = g.key AND t.locale = ?)
-      GROUP BY g.ns, g.key HAVING score >= ? ORDER BY score DESC, g.ns, g.key LIMIT ?`;
-    return /** @type {{ ns: string, key: string, score: number }[]} */ (this.db.prepare(sql).all(grams.length, source, ...grams, ...(only ?? []), target, min, limit));
+    const sql = `SELECT c.ns AS ns, c.key AS key, 2.0 * c.shared / (e.grams + ?) AS score
+      FROM (${MemoryStore.candidateSql(grams.length, only?.length ?? 0)}) c
+      JOIN tm_entries e ON e.ns = c.ns AND e.key = c.key AND e.locale = ?
+      WHERE 2.0 * c.shared / (e.grams + ?) >= ?
+        AND EXISTS (SELECT 1 FROM translations t WHERE t.ns = c.ns AND t.key = c.key AND t.locale = ?)
+      ORDER BY score DESC, c.ns, c.key LIMIT ?`;
+    const params = [grams.length, source, ...grams, ...(only ?? []), MemoryStore.minShared(grams.length, min), source, grams.length, min, target, limit];
+    return /** @type {{ ns: string, key: string, score: number }[]} */ (this.db.prepare(sql).all(...params));
   }
 }

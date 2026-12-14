@@ -46,7 +46,7 @@ Rejecting works the same way with `"decision": "reject"`; put the reason in `not
 
 ## Who may approve
 
-Approving needs a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; `write`, `readwrite` or `admin`). A translator's `write` key can edit and reject but gets `403 FORBIDDEN` on `"decision": "approve"`. The check runs before the body is looked at. Set `REVIEWER_ROLE=write` to let every write-capable key approve, or `admin` to keep approval to admin keys.
+Approving and rejecting both need a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; `write`, `readwrite` or `admin`). A translator's `write` key can edit but gets `403 FORBIDDEN` on any `decision`. The check runs before the body is looked at. A rollback with `"restoreDraft": true` brings the values back as `approved`, so it needs the same role; a plain rollback needs `write`. Set `REVIEWER_ROLE=write` to let every write-capable key review, or `admin` to keep review to admin keys.
 
 The four-eyes rule holds whatever the role: the value's last writer (key id, or the `X-Actor` person) is skipped with `SELF_REVIEW`.
 

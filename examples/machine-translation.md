@@ -68,7 +68,7 @@ Send `{"target":"tr","overwrite":true}` to replace it (`200`, `result: "updated"
 
 | `reason` | Meaning |
 |---|---|
-| `TIMEOUT`, `NETWORK` | No answer within `MT_TIMEOUT_MS`, or the host is unreachable |
+| `TIMEOUT`, `NETWORK` | No answer within `MT_TIMEOUT_MS` (the DNS lookup counts: a resolver that never answers ends the call at the limit), or the host is unreachable |
 | `TARGET_BLOCKED` | The host resolved to a private address without `MT_ALLOW_PRIVATE`, or is not in `MT_ALLOWED_HOSTS` |
 | `HTTP_503`, `QUOTA`, … | The hook answered an error: its status, or its own `error.code` |
 | `BAD_RESPONSE` | No non-empty `translation` string in the answer |

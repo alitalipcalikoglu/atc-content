@@ -6,10 +6,10 @@
 |---|---|
 | `read` | bundles, export, list and get namespaces/keys/releases, stats, metrics |
 | `write` | create/change/delete namespaces, locales and keys, import, publish, rollback |
-| `readwrite` (default) | both; approves values (with the default `REVIEWER_ROLE=readwrite`) |
+| `readwrite` (default) | both; approves and rejects values (with the default `REVIEWER_ROLE=readwrite`) |
 | `admin` | everything `readwrite` does, plus deleting anyone's comment |
 
-Approving values needs at least `REVIEWER_ROLE` (default `readwrite`, order `read` < `write` < `readwrite` < `admin`): a `write` key can edit and reject but not approve. Deleting a comment needs to be its author or an `admin` key.
+Every review verdict needs at least `REVIEWER_ROLE` (default `readwrite`, order `read` < `write` < `readwrite` < `admin`): a `write` key can edit but cannot approve, reject, or roll back with `restoreDraft: true`. Deleting a comment needs to be its author or an `admin` key.
 
 ## Scenario: the usual set
 

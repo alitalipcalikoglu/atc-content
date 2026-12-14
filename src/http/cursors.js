@@ -1,9 +1,8 @@
-import { Cursor, CursorError } from '@atc-web/atc-service-core/pagination';
-import { ContentError } from '../domain/errors.js';
+import { Cursor } from '@atc-web/atc-service-core/pagination';
 
 /**
- * Opaque keyset cursors for the lists keyed by a row id or a composite key. A cursor that does not
- * decode, or has the wrong shape, is `400 INVALID_CURSOR`.
+ * Opaque keyset cursors for every paged list. A cursor that does not decode, or has the wrong shape,
+ * throws the core `CursorError`, which the error handler answers as `400 INVALID_CURSOR`.
  */
 export class Cursors {
   /**
@@ -13,13 +12,7 @@ export class Cursors {
    * @returns {T|undefined}
    */
   static decode(raw, check) {
-    if (raw === undefined) return undefined;
-    try {
-      return Cursor.decode(raw, check);
-    } catch (err) {
-      if (err instanceof CursorError) throw new ContentError('INVALID_CURSOR', 'cursor is not valid; pass nextCursor from the previous page');
-      throw err;
-    }
+    return raw === undefined ? undefined : Cursor.decode(raw, check);
   }
 
   /** Row-id position (`{ id }`) of a newest-first list. @param {string|undefined} raw */
@@ -27,13 +20,28 @@ export class Cursors {
     return Cursors.decode(raw, Cursors.isId)?.id;
   }
 
+  /** Name position (`{ n }`) of a list sorted by a name or key. @param {string|undefined} raw */
+  static name(raw) {
+    return Cursors.decode(raw, Cursors.isName)?.n;
+  }
+
   /** @param {Record<string, unknown>} p @returns {p is { id: number }} */
   static isId(p) {
     return Number.isSafeInteger(p.id) && Number(p.id) > 0;
   }
 
+  /** @param {Record<string, unknown>} p @returns {p is { n: string }} */
+  static isName(p) {
+    return typeof p.n === 'string' && p.n.length > 0 && p.n.length <= 512;
+  }
+
   /** @param {{ id: number }|undefined} last @returns {string|null} */
   static ofId(last) {
     return last ? Cursor.encode({ id: last.id }) : null;
+  }
+
+  /** @param {string|undefined} last @returns {string|null} */
+  static ofName(last) {
+    return last === undefined ? null : Cursor.encode({ n: last });
   }
 }

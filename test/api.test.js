@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AuditClient } from '@atc-web/atc-service-core/audit';
 import { test } from 'node:test';
+import { Cursor } from '@atc-web/atc-service-core/pagination';
 import { ContentApi } from '../src/http/content-api.js';
 import { READ_KEY, RW_KEY, WRITE_KEY, bearer, buildApp } from './helpers.js';
 
@@ -64,7 +65,7 @@ test('API: namespace, locales, keys with placeholder checks', async (t) => {
 
   res = await app.inject({ url: '/v1/namespaces/web/keys?missing=tr&limit=1', headers: h });
   assert.deepEqual(json(res).items.map((/** @type {any} */ k) => k.key), ['greeting']);
-  assert.equal(json(res).nextCursor, 'greeting');
+  assert.equal(json(res).nextCursor, Cursor.encode({ n: 'greeting' }), 'opaque cursor');
   res = await app.inject({ url: `/v1/namespaces/web/keys?missing=tr&limit=1&cursor=${json(res).nextCursor}`, headers: h });
   assert.deepEqual([json(res).items.map((/** @type {any} */ k) => k.key), json(res).nextCursor], [['nav.cart'], null]);
   assert.deepEqual(json(await app.inject({ url: '/v1/namespaces/web/keys?q=nav', headers: h })).items.map((/** @type {any} */ k) => k.key), ['nav.cart', 'nav.home']);
@@ -129,8 +130,9 @@ test('API: publish, bundles with fallback, ETag/304, rollback, releases', async 
   assert.equal(json(await app.inject({ method: 'POST', url: '/v1/namespaces/web/rollback', headers: h, payload: { release: 99 } })).error.code, 'RELEASE_NOT_FOUND');
 
   res = await app.inject({ url: '/v1/namespaces/web/releases?limit=2', headers: bearer(READ_KEY) });
-  assert.deepEqual([json(res).items.map((/** @type {any} */ r) => r.number), json(res).nextCursor], [[3, 2], '2']);
-  res = await app.inject({ url: '/v1/namespaces/web/releases?cursor=2', headers: bearer(READ_KEY) });
+  assert.deepEqual([json(res).items.map((/** @type {any} */ r) => r.number), json(res).nextCursor], [[3, 2], Cursor.encode({ id: 2 })]);
+  res = await app.inject({ url: `/v1/namespaces/web/releases?cursor=${json(res).nextCursor}`, headers: bearer(READ_KEY) });
+  assert.equal(json(res).nextCursor, null);
   assert.deepEqual(json(res).items.map((/** @type {any} */ r) => r.number), [1]);
   res = await app.inject({ url: '/v1/namespaces/web/releases/2', headers: bearer(READ_KEY) });
   assert.equal(json(res).release.content.keys['nav.home'].values.tr, 'Anasayfa');

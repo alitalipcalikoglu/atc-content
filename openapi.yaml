@@ -147,7 +147,7 @@ paths:
       tags: [namespaces]
       parameters:
         - { name: limit, in: query, schema: { type: string, pattern: "^([1-9]|[1-9][0-9]|[1-4][0-9][0-9]|500)$" }, description: Default 200, max 500. }
-        - { name: cursor, in: query, schema: { $ref: "#/components/schemas/NamespaceName" }, description: "`nextCursor` from the previous page." }
+        - $ref: "#/components/parameters/CursorParam"
       responses:
         "200":
           description: One page ordered by name.
@@ -334,7 +334,7 @@ paths:
         - { name: review, in: query, schema: { type: string, enum: [pending, approved, rejected] }, description: Only keys with a value in this review state. }
         - { name: reviewLocale, in: query, schema: { $ref: "#/components/schemas/Locale" }, description: With `review`, only values of this locale. }
         - { name: limit, in: query, schema: { type: string, pattern: "^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$" }, description: Default 50, max 200. }
-        - { name: cursor, in: query, schema: { $ref: "#/components/schemas/Key" }, description: "`nextCursor` from the previous page." }
+        - $ref: "#/components/parameters/CursorParam"
       responses:
         "200":
           description: One page ordered by key.
@@ -675,7 +675,7 @@ paths:
         `CHANGED` (`value` was given and the draft value differs now), `NOT_FOUND`, `INVALID_LOCALE`.
         Any later change to a value puts it back to `pending`. `decision: approve` needs a key whose
         role is at least `REVIEWER_ROLE` (default `readwrite`; order read < write < readwrite < admin),
-        checked before the body is validated (`403 FORBIDDEN`); `reject` needs `write`.
+        checked before the body is validated (`403 FORBIDDEN`); the same holds for `reject`.
       tags: [keys]
       requestBody:
         required: true
@@ -826,7 +826,9 @@ paths:
       description: >
         Creates release N+1 with the content of `release` (`rollbackOf` records which). The
         draft is untouched unless `restoreDraft: true`, which replaces the draft with that
-        content and discards unpublished edits.
+        content and discards unpublished edits. The restored values come back `approved`, so
+        `restoreDraft: true` needs a key whose role is at least `REVIEWER_ROLE` (`403 FORBIDDEN`,
+        checked before the body is validated); a plain rollback needs `write`.
       tags: [releases]
       requestBody:
         required: true
@@ -856,7 +858,7 @@ paths:
       tags: [releases]
       parameters:
         - { name: limit, in: query, schema: { type: string, pattern: "^([1-9]|[1-9][0-9]|100)$" }, description: Default 20, max 100. }
-        - { name: cursor, in: query, schema: { type: string, pattern: "^[0-9]{1,10}$" }, description: "`nextCursor` from the previous page." }
+        - $ref: "#/components/parameters/CursorParam"
       responses:
         "200":
           description: One page.
@@ -948,9 +950,9 @@ paths:
       summary: Published, fallback-resolved strings for an application
       description: >
         Each key takes the first value along `chain` (the locale, its fallbacks, then the default);
-        keys without any value are omitted. Strong `ETag`; send it back in `If-None-Match` for a
-        `304`. `Last-Modified` is the release's creation time; `If-Modified-Since` answers `304` when
-        the release is not newer (one-second resolution), and is ignored when `If-None-Match` is sent. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no
+        keys without any value are omitted. Strong `ETag` (a hash of the body, which names the
+        release, so every publish changes it); send it back in `If-None-Match` for a `304`. No
+        `Last-Modified`; `If-Modified-Since` is ignored. `Cache-Control: public, max-age=60`. Requires a `read`-capable key, or no
         `Authorization` header at all when `CONTENT_PUBLIC_BUNDLES=true`.
       tags: [bundles]
       security:
@@ -959,13 +961,11 @@ paths:
       x-stack-visibility: public
       parameters:
         - { name: if-none-match, in: header, schema: { type: string } }
-        - { name: if-modified-since, in: header, schema: { type: string }, description: HTTP-date; ignored when If-None-Match is present. }
       responses:
         "200":
           description: The bundle.
           headers:
             etag: { schema: { type: string } }
-            last-modified: { schema: { type: string }, description: HTTP-date of the release. }
             cache-control: { schema: { type: string, const: "public, max-age=60" } }
           content:
             application/json:

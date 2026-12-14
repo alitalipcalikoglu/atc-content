@@ -18,7 +18,7 @@ ccurl "$CONTENT/v1/tm?q=Add%20to%20your%20cart&source=en&target=tr"
 }
 ```
 
-- `score` is the Dice similarity of the two texts' character trigrams (1 = same text after normalising case, whitespace and Unicode forms). Only matches of 0.5 or more are returned, best first, at most 10 (`limit` can lower that).
+- `score` is the Dice similarity of the two texts' character trigrams (1 = same text after normalising case, whitespace and Unicode forms). Only matches of 0.5 or more are returned, best first, at most 10 (`limit` can lower that). The lookup counts shared trigrams on an index and drops every value that cannot reach 0.5 before scoring, so it stays fast as the memory grows (about 100 ms at 40 000 values).
 - `source` is the matching value in the source locale, `target` the same key's value in the target locale. Keys without a target value are skipped.
 - `targetReview` helps pick: an `approved` translation is safer to reuse than a `pending` one.
 

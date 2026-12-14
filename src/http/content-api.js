@@ -118,9 +118,9 @@ export class ContentApi {
     api.get('/namespaces', { ...read, schema: { querystring: Schemas.namespacesQuery } }, async (request) => {
       const q = /** @type {{ limit?: string, cursor?: string }} */ (request.query);
       const limit = q.limit ? Number(q.limit) : ContentApi.NAMESPACES_PAGE;
-      const rows = this.content.namespacesPage({ after: q.cursor, limit: limit + 1, only: request.apiKey?.scopes ?? null });
+      const rows = this.content.namespacesPage({ after: Cursors.name(q.cursor), limit: limit + 1, only: request.apiKey?.scopes ?? null });
       const page = rows.slice(0, limit);
-      return { items: page.map((n) => Views.namespace(n, s.summary(n))), nextCursor: rows.length > limit ? page.at(-1)?.name ?? null : null };
+      return { items: page.map((n) => Views.namespace(n, s.summary(n))), nextCursor: rows.length > limit ? Cursors.ofName(page.at(-1)?.name) : null };
     });
 
     api.post('/namespaces', { config: { idempotent: true, audit: AuditClient.route('atc-content.namespace.create', (_r, b) => ({ type: 'namespace', id: b.namespace.name }), (_r, b) => ({ defaultLocale: b.namespace.defaultLocale, locales: b.namespace.locales.map((/** @type {any} */ l) => l.locale) })) }, ...write, schema: { body: Schemas.createNamespace } }, async (request, reply) => {
@@ -159,9 +159,9 @@ export class ContentApi {
       const missing = q.missing ? s.localeOf(ns.name, q.missing) : undefined;
       const limit = q.limit ? Number(q.limit) : 50;
       const reviewLocale = q.reviewLocale ? s.localeOf(ns.name, q.reviewLocale) : undefined;
-      const rows = this.content.listKeys(ns.name, { q: q.q, missing, review: q.review, reviewLocale, after: q.cursor, limit: limit + 1 });
+      const rows = this.content.listKeys(ns.name, { q: q.q, missing, review: q.review, reviewLocale, after: Cursors.name(q.cursor), limit: limit + 1 });
       const page = rows.slice(0, limit);
-      return { items: page.map((k) => Views.key(k, this.content.translationsOfKey(ns.name, k.key), ns.default_locale)), nextCursor: rows.length > limit ? page.at(-1)?.key ?? null : null };
+      return { items: page.map((k) => Views.key(k, this.content.translationsOfKey(ns.name, k.key), ns.default_locale)), nextCursor: rows.length > limit ? Cursors.ofName(page.at(-1)?.key) : null };
     });
 
     api.get('/namespaces/:ns/keys/:key', { ...read, schema: { params: Schemas.keyParams } }, async (request) => ({ key: keyView(p(request).ns, p(request).key) }));
@@ -233,12 +233,17 @@ export class ContentApi {
       return reply.code(201).send({ release: Views.release(row) });
     });
 
-    // Approving needs REVIEWER_ROLE; checked with the other role guards, before the body is validated.
-    // Fails closed: below REVIEWER_ROLE only an exact `decision: 'reject'` passes on to validation.
-    const reviewer = async (/** @type {FastifyRequest} */ request) => {
-      if (/** @type {{ decision?: unknown }|null} */ (request.body)?.decision !== 'reject' && !ApiKeyAuth.atLeast(request.apiKey?.role, this.config.reviewerRole)) {
-        throw new ContentError('FORBIDDEN', `approving needs a key with the ${this.config.reviewerRole} role or above`);
-      }
+    // Every review verdict needs REVIEWER_ROLE: approve, reject, and a rollback with `restoreDraft`
+    // (it marks the restored values approved). Checked with the other role guards, before the body
+    // is validated, so a key below the role learns nothing about the body.
+    const needReviewer = (/** @type {FastifyRequest} */ request, /** @type {string} */ what) => {
+      if (!ApiKeyAuth.atLeast(request.apiKey?.role, this.config.reviewerRole)) throw new ContentError('FORBIDDEN', `${what} needs a key with the ${this.config.reviewerRole} role or above`);
+    };
+    const reviewer = async (/** @type {FastifyRequest} */ request) => needReviewer(request, 'reviewing values');
+    // Fails closed: anything but an absent or literal `false` restoreDraft is treated as a verdict.
+    const restorer = async (/** @type {FastifyRequest} */ request) => {
+      const restore = /** @type {{ restoreDraft?: unknown }|null} */ (request.body)?.restoreDraft;
+      if (restore !== undefined && restore !== false) needReviewer(request, 'restoring the draft (values come back approved)');
     };
     api.post('/namespaces/:ns/review', { config: { idempotent: true, audit: AuditClient.route('atc-content.value.review', nsTarget, (r, b) => ({ decision: /** @type {any} */ (r.body)?.decision, updated: b?.updated, skipped: b?.skipped?.length })) }, preValidation: [...write.preValidation, reviewer], schema: { params: Schemas.nsParams, body: Schemas.review } }, async (request) => s.review(p(request).ns, /** @type {any} */ (request.body), actor(request)));
 
@@ -259,7 +264,7 @@ export class ContentApi {
       return { items: page.map(Views.review), nextCursor: rows.length > limit && last ? Cursor.encode({ ns: last.ns, key: last.key, locale: last.locale }) : null };
     });
 
-    api.post('/namespaces/:ns/rollback', { config: { idempotent: true, audit: AuditClient.route('atc-content.release.rollback', nsTarget, (r, b) => ({ release: b.release.number, rollbackOf: b.release.rollbackOf, restoreDraft: /** @type {any} */ (r.body)?.restoreDraft === true })) }, ...write, schema: { params: Schemas.nsParams, body: Schemas.rollback } }, async (request, reply) => {
+    api.post('/namespaces/:ns/rollback', { config: { idempotent: true, audit: AuditClient.route('atc-content.release.rollback', nsTarget, (r, b) => ({ release: b.release.number, rollbackOf: b.release.rollbackOf, restoreDraft: /** @type {any} */ (r.body)?.restoreDraft === true })) }, preValidation: [...write.preValidation, restorer], schema: { params: Schemas.nsParams, body: Schemas.rollback } }, async (request, reply) => {
       const row = s.rollback(p(request).ns, /** @type {any} */ (request.body), actor(request));
       return reply.code(201).send({ release: Views.release(row) });
     });
@@ -268,9 +273,9 @@ export class ContentApi {
       const q = /** @type {{ limit?: string, cursor?: string }} */ (request.query);
       s.namespace(p(request).ns);
       const limit = q.limit ? Number(q.limit) : 20;
-      const rows = this.releases.list(p(request).ns, { limit: limit + 1, before: q.cursor ? Number(q.cursor) : undefined });
+      const rows = this.releases.list(p(request).ns, { limit: limit + 1, before: Cursors.id(q.cursor) });
       const page = rows.slice(0, limit);
-      return { items: page.map(Views.release), nextCursor: rows.length > limit ? String(page.at(-1)?.number) : null };
+      return { items: page.map(Views.release), nextCursor: rows.length > limit ? Cursors.ofId(page.at(-1) && { id: Number(page.at(-1)?.number) }) : null };
     });
 
     api.get('/namespaces/:ns/releases/:number', { ...read, schema: { params: Schemas.releaseParams } }, async (request) => {
@@ -286,9 +291,9 @@ export class ContentApi {
     // ---- bundles for applications
     api.get('/bundles/:ns/:locale', { config: { publicRead: true }, preValidation: [ApiKeyAuth.require('read', { allowAnonymous: true }), scoped], schema: { params: Schemas.localeParams } }, async (request, reply) => {
       const { ns, locale } = p(request);
-      const { body, etag, lastModified } = s.bundle(ns, locale);
-      reply.header('etag', etag).header('last-modified', new Date(lastModified).toUTCString()).header('cache-control', ContentApi.BUNDLE_CACHE_CONTROL);
-      if (ContentApi.notModified(request.headers, etag, lastModified)) {
+      const { body, etag } = s.bundle(ns, locale);
+      reply.header('etag', etag).header('cache-control', ContentApi.BUNDLE_CACHE_CONTROL);
+      if (ContentApi.matches(request.headers['if-none-match'], etag)) {
         s.countBundle(ns, 'notModified');
         return reply.code(304).send();
       }
@@ -313,22 +318,9 @@ export class ContentApi {
   }
 
   /**
-   * Conditional GET (RFC 9110 13.2.2): `If-None-Match` decides when present; only without it is
-   * `If-Modified-Since` used, at the one-second resolution of HTTP dates. An unparsable date is ignored.
-   * @param {import('node:http').IncomingHttpHeaders} headers @param {string} etag @param {number} lastModified ms
-   */
-  static notModified(headers, etag, lastModified) {
-    const inm = headers['if-none-match'];
-    if (inm !== undefined) return ContentApi.matches(inm, etag);
-    const ims = headers['if-modified-since'];
-    if (typeof ims !== 'string') return false;
-    const since = Date.parse(ims);
-    if (Number.isNaN(since)) return false;
-    return Math.floor(lastModified / 1000) <= Math.floor(since / 1000);
-  }
-
-  /**
-   * `If-None-Match` uses weak comparison (RFC 9110 13.1.2): `W/"x"` matches `"x"`, `*` matches any.
+   * Conditional GET on the strong bundle ETag alone (a hash of the body, which names the release, so
+   * two publishes in one second still differ). `If-None-Match` uses weak comparison (RFC 9110
+   * 13.1.2): `W/"x"` matches `"x"`, `*` matches any. Dates (`If-Modified-Since`) are not used.
    * @param {string|undefined} header
    * @param {string} etag
    */

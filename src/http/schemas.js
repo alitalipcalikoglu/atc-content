@@ -1,5 +1,6 @@
 /** JSON Schemas for the HTTP surface. Locales are canonicalised and checked in the domain layer. */
 export class Schemas {
+  static opaqueCursor = { type: 'string', minLength: 1, maxLength: 512 };
   static ns = { type: 'string', pattern: '^[a-z][a-z0-9-]{0,63}$' };
   static key = { type: 'string', pattern: '^[a-z0-9][a-z0-9._-]{0,127}$' };
   static locale = { type: 'string', minLength: 2, maxLength: 35 };
@@ -44,7 +45,7 @@ export class Schemas {
     properties: {
       q: { type: 'string', minLength: 1, maxLength: 120 }, missing: Schemas.locale,
       review: { type: 'string', enum: ['pending', 'approved', 'rejected'] }, reviewLocale: Schemas.locale,
-      limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$' }, cursor: Schemas.key,
+      limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$' }, cursor: Schemas.opaqueCursor,
     },
   };
   static review = {
@@ -59,9 +60,8 @@ export class Schemas {
     },
   };
   static exportQuery = { type: 'object', additionalProperties: false, properties: { source: { type: 'string', enum: ['draft', 'published'] }, format: { type: 'string', enum: ['flat', 'nested'] } } };
-  static namespacesQuery = { type: 'object', additionalProperties: false, properties: { limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|[1-4][0-9][0-9]|500)$' }, cursor: Schemas.ns } };
+  static namespacesQuery = { type: 'object', additionalProperties: false, properties: { limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|[1-4][0-9][0-9]|500)$' }, cursor: Schemas.opaqueCursor } };
   static pageLimit = { type: 'string', pattern: '^([1-9]|[1-9][0-9]|1[0-9][0-9]|200)$' };
-  static opaqueCursor = { type: 'string', minLength: 1, maxLength: 512 };
   static mediaId = { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$' };
   static addComment = Schemas.body(['text'], { text: { type: 'string', minLength: 1, maxLength: 2_000 }, mediaId: Schemas.mediaId });
   static commentParams = { type: 'object', properties: { ns: Schemas.ns, key: Schemas.key, id: { type: 'string', pattern: '^[1-9][0-9]{0,15}$' } }, required: ['ns', 'key', 'id'] };
@@ -79,5 +79,5 @@ export class Schemas {
   };
   static mtBody = Schemas.body(['target'], { target: Schemas.locale, overwrite: { type: 'boolean' } });
   static historyQuery = { type: 'object', additionalProperties: false, properties: { locale: Schemas.locale, limit: Schemas.pageLimit, cursor: Schemas.opaqueCursor } };
-  static releasesQuery = { type: 'object', additionalProperties: false, properties: { limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|100)$' }, cursor: { type: 'string', pattern: '^[0-9]{1,10}$' } } };
+  static releasesQuery = { type: 'object', additionalProperties: false, properties: { limit: { type: 'string', pattern: '^([1-9]|[1-9][0-9]|100)$' }, cursor: Schemas.opaqueCursor } };
 }

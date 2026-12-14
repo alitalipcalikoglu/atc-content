@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ContentError } from '../src/domain/errors.js';
 import { Trigrams } from '../src/domain/trigrams.js';
+import { Database } from '../src/db.js';
+import { ContentStore } from '../src/store/content-store.js';
+import { MemoryStore } from '../src/store/memory-store.js';
 import { READ_KEY, RW_KEY, WRITE_KEY, bearer, buildApp, testService, tickingClock } from './helpers.js';
 
 /** @param {string} code */
@@ -85,4 +88,55 @@ test('API: GET /v1/tm, read role, scoped keys, nextCursor null', async (t) => {
   assert.equal((await app.inject({ url: '/v1/tm?q=x&source=en', headers: bearer(READ_KEY) })).json().error.code, 'VALIDATION_FAILED');
   assert.equal((await app.inject({ url: '/v1/tm?q=x&source=en&target=tr&limit=11', headers: bearer(READ_KEY) })).json().error.code, 'VALIDATION_FAILED');
   assert.equal((await app.inject({ url: '/v1/tm?q=x&source=en&target=tr', headers: bearer(WRITE_KEY) })).statusCode, 403);
+});
+
+test('MemoryStore.minShared: the Dice bound behind the candidate pre-filter', () => {
+  assert.equal(MemoryStore.minShared(12, 0.5), 4, 'Dice 0.5 needs a third of the query grams');
+  assert.equal(MemoryStore.minShared(3, 0.5), 1);
+  assert.equal(MemoryStore.minShared(1, 0.5), 1);
+  for (let a = 1; a <= 40; a++) {
+    const k = MemoryStore.minShared(a, 0.5);
+    assert.ok((2 * k) / (a + k) >= 0.5 - 1e-9, `${k} shared grams can reach 0.5 for ${a}`);
+    assert.ok((2 * (k - 1)) / (a + k - 1) < 0.5, `${k - 1} shared grams cannot reach 0.5 for ${a}`);
+  }
+});
+
+test('MemoryStore.matches: 40 000 values answer in at most 100 ms through the gram index', () => {
+  const db = new Database(':memory:');
+  const content = new ContentStore(db);
+  const words = 'add remove cart basket order save cancel delete edit open close account settings profile sign in out password email address payment shipping total price item product search filter sort new view show hide more next back continue checkout confirm your my the to from for with now today'.split(' ');
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const phrase = () => Array.from({ length: 2 + Math.floor(rnd() * 5) }, () => words[Math.floor(rnd() * words.length)]).join(' ');
+  db.raw.exec(`INSERT INTO namespaces (name, default_locale, created_by, created_at, updated_at, draft_updated_at) VALUES ('n', 'en', 'x', 0, 0, 0);
+    INSERT INTO locales (ns, locale, fallback, created_at) VALUES ('n', 'en', NULL, 0), ('n', 'tr', NULL, 0);`);
+  const addKey = db.raw.prepare('INSERT INTO keys (ns, key, created_at, updated_at) VALUES (?, ?, 0, 0)');
+  const addValue = db.raw.prepare("INSERT INTO translations (ns, key, locale, value, placeholders, updated_by, updated_at) VALUES ('n', ?, ?, ?, '', 'x', 0)");
+  db.raw.exec('BEGIN');
+  for (let i = 0; i < 20_000; i++) {
+    addKey.run('n', `k${i}`);
+    addValue.run(`k${i}`, 'en', `${phrase()} ${i}`);
+    addValue.run(`k${i}`, 'tr', phrase());
+  }
+  db.raw.exec('COMMIT');
+  assert.equal(content.memory.reindexMissing(), 40_000);
+
+  const query = 'please confirm the shipping address for your order today';
+  const grams = [...Trigrams.of(query)];
+  const plan = /** @type {{ detail: string }[]} */ (db.raw.prepare(`EXPLAIN QUERY PLAN ${MemoryStore.candidateSql(grams.length, 0)}`).all('en', ...grams, 1)).map((p) => p.detail);
+  assert.ok(plan.some((d) => /^SEARCH tm_grams USING PRIMARY KEY \(locale=\? AND gram=\?\)/.test(d)), `candidate query uses the gram index: ${plan.join(' | ')}`);
+  assert.ok(!plan.some((d) => /^SCAN tm_grams/.test(d)), 'no full scan of the gram table');
+
+  for (const q of ['add to cart', 'remove the item from your basket', query]) {
+    const times = [];
+    for (let i = 0; i < 5; i++) {
+      const started = performance.now();
+      content.memory.matches({ query: q, source: 'en', target: 'tr', only: null, min: 0.5, limit: 10 });
+      times.push(performance.now() - started);
+    }
+    times.sort((a, b) => a - b);
+    assert.ok(times[2] <= 100, `"${q}" took ${times[2].toFixed(1)} ms (median of 5)`);
+  }
+  const hit = content.memory.matches({ query: 'add to cart', source: 'en', target: 'tr', only: null, min: 0.5, limit: 10 });
+  assert.ok(hit.length > 0 && hit.every((h) => h.score >= 0.5), 'the pre-filter keeps every value that can reach the score');
 });
