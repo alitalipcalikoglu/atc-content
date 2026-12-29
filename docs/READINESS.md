@@ -104,7 +104,9 @@ exits immediately.
 
 ## Retry policy
 Only audit forwarding retries, on its own timer: up to 6 attempts per batch with exponential
-backoff (500 ms doubling, capped at 30 s); 4xx other than 429 drops the batch; exhausted batches
+backoff (500 ms doubling, capped at 30 s); an event the audit service finds
+invalid (400, 413, 422) is isolated and dropped alone; 401, 403, 404 and redirects keep every event
+and pause the timer (5 s doubling to 5 min); exhausted batches
 stay buffered for the next flush. Nothing in the request path retries.
 
 ## Idempotency
@@ -140,13 +142,17 @@ automatically. Self-contained: no ordering constraint with other services' data.
 `content_bundle_requests_total{namespace,result}` and `content_process_uptime_seconds`
 (process-local, reset on restart).
 
+`audit_forward_enabled`, `audit_forward_events_total{result}`, `audit_forward_pending` and
+`audit_forward_refused_status` cover audit forwarding (process-local, reset on restart):
+alert on a rising `dropped`, a `pending` that does not drain or a non-zero `refused_status`.
+
 ## Logging
 Fastify request logging via service-core `requestOptions`: `reqId` (from `X-Request-Id` or a fresh
 UUID), `traceId`/`spanId`, `authorization` redacted. Probes and metrics log at `warn`. 5xx errors
 are logged with the error object; error bodies are `{ error: { code, message, details? } }`.
 
 ## Tracing
-`X-Request-Id` is accepted or generated; `traceparent` is continued when `TRUST_PROXY=true`
+`X-Request-Id` is accepted (up to 128 characters) or generated; `traceparent` is continued when `TRUST_PROXY=true`
 (`registerRequestContext`), otherwise a fresh trace starts. The only outbound request-path call goes
 to the machine translation hook, an external system: no trace or request-id headers are sent to it.
 

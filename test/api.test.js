@@ -141,6 +141,7 @@ test('API: publish, bundles with fallback, ETag/304, rollback, releases', async 
   res = await app.inject({ url: '/v1/stats', headers: bearer(READ_KEY) });
   assert.deepEqual([json(res).namespaces, json(res).keys, json(res).lastPublish.release, json(res).items[0].unpublishedChanges, json(res).mismatched], [1, 3, 3, true, 1]);
   res = await app.inject({ url: '/metrics', headers: bearer(READ_KEY) });
+  assert.match(res.body, /^audit_forward_refused_status 0$/m);
   assert.match(res.body, /^content_keys\{namespace="web"\} 3$/m);
   assert.match(res.body, /^content_missing_translations\{namespace="web",locale="tr-CY"\} 3$/m);
   assert.match(res.body, /^content_release\{namespace="web"\} 3$/m);
