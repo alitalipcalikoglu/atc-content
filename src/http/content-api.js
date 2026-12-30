@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
+import { Actor } from '@atc-web/atc-service-core/actor';
 import { AuditClient, AuditMetrics } from '@atc-web/atc-service-core/audit';
 import { createErrorHandler, registerInfo, registerOpenApi, registerProbes, registerRequestContext, requestOptions } from '@atc-web/atc-service-core/fastify';
 import { Idempotency } from '@atc-web/atc-service-core/idempotency';
 import { Cursor } from '@atc-web/atc-service-core/pagination';
 import { ContentService } from '../domain/content-service.js';
 import { ContentError } from '../domain/errors.js';
-import { Actor } from './actor.js';
 import { Cursors } from './cursors.js';
 import { ApiKeyAuth } from './api-key-auth.js';
 import { Schemas } from './schemas.js';
@@ -53,6 +53,7 @@ export class ContentApi {
     this.version = version;
     this.logger = logger;
     this.auth = new ApiKeyAuth(config.apiKeys, { publicReads: config.publicBundles });
+    this.actor = new Actor({ service: 'atc-content', actors: config.actors });
     this.mt = mt !== undefined ? mt : config.mt ? new MtClient(config.mt) : null;
   }
 
@@ -68,7 +69,7 @@ export class ContentApi {
     registerRequestContext(app, { trustProxyHops: config.trustProxyHops });
     app.decorateRequest('apiKey', null);
     app.setErrorHandler(createErrorHandler(ContentError));
-    app.addHook('onSend', new Actor(config.actorKeys).auditHook(this.audit));
+    app.addHook('onSend', this.actor.auditHook(this.audit));
     app.setNotFoundHandler((_request, reply) => {
       reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'route not found' } });
     });
@@ -94,6 +95,7 @@ export class ContentApi {
   /** @param {FastifyInstance} api */
   async #registerV1(api) {
     api.addHook('onRequest', this.auth.hook);
+    api.addHook('onRequest', this.actor.hook);
     await api.register(rateLimit, {
       max: this.config.rateLimitMax,
       timeWindow: '1 minute',
@@ -105,8 +107,7 @@ export class ContentApi {
     const read = { preValidation: [ApiKeyAuth.require('read'), scoped] };
     const write = { preValidation: [ApiKeyAuth.require('write'), scoped] };
     const p = (/** @type {FastifyRequest} */ r) => /** @type {{ ns: string, key: string, locale: string, number: string }} */ (r.params);
-    const who = new Actor(this.config.actorKeys);
-    const actor = (/** @type {FastifyRequest} */ r) => who.of(r);
+    const actor = (/** @type {FastifyRequest} */ r) => this.actor.of(r);
     const nsView = (/** @type {string} */ name) => { const n = s.namespace(name); return Views.namespace(n, s.summary(n)); };
     const keyView = (/** @type {string} */ ns, /** @type {string} */ key) => Views.key(s.key(ns, key), this.content.translationsOfKey(ns, key), s.namespace(ns).default_locale);
     const nsTarget = (/** @type {FastifyRequest} */ r) => ({ type: 'namespace', id: p(r).ns });

@@ -160,7 +160,10 @@ to the machine translation hook, an external system: no trace or request-id head
 Bearer API keys (`CONTENT_API_KEYS=id:secret[:role]`), compared in constant time over every key.
 Roles `read`, `write`, `readwrite`, `admin` enforced per route; approving values needs at least `REVIEWER_ROLE` (default `readwrite`), and deleting another person's comment needs `admin`. With `CONTENT_PUBLIC_BUNDLES=true`, only
 `GET /v1/bundles/:ns/:locale` accepts a request without an `Authorization` header; a presented key
-is always verified (wrong key 401, no read role 403). Bodies are schema-validated with unknown
+is always verified (wrong key 401, no read role 403). Actor identity: a key in `ACTOR_KEYS` (the console) must prove the person behind every write with a signature
+under `ACTOR_SIGNING_KEY` over service id, person, key id, time and role (service-core `Actor`, checked before
+validation and idempotent replay); a leaked console key alone cannot write, nor name anyone.
+Reviews compare these people, so leaving the header out is no way around the four-eyes rule. Bodies are schema-validated with unknown
 fields rejected; locales are canonicalised with `Intl.getCanonicalLocales` and restricted to
 `language[-Script][-REGION]`; key and namespace names are pattern-checked; values are length-capped.
 Values are stored and served as plain strings: applications must escape them for their output

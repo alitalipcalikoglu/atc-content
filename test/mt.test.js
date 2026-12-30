@@ -4,7 +4,7 @@ import { AuditClient } from '@atc-web/atc-service-core/audit';
 import { Config, ConfigError } from '../src/config.js';
 import { ContentError } from '../src/domain/errors.js';
 import { MtClient } from '../src/net/mt-client.js';
-import { READ_KEY, RW_KEY, bearer, buildApp, testConfig, testEnv } from './helpers.js';
+import { ACTORS, READ_KEY, RW_KEY, as, bearer, buildApp, testConfig, testEnv } from './helpers.js';
 
 const MT = { MT_URL: 'https://mt.example.com/v1/translate?model=fast', MT_API_KEY: 'm'.repeat(40) };
 const publicLookup = /** @type {any} */ (async () => [{ address: '93.184.216.34', family: 4 }]);
@@ -102,11 +102,11 @@ test('API: POST .../keys/:key/mt stores a pending mt value; 503 without MT_URL; 
   let answer = (/** @type {any} */ b) => json({ translation: b.source === 'Hello {name}' ? 'Merhaba {name}' : 'Merhaba' });
   const fake = hook((b) => answer(b));
   const audit = new AuditClient({ target: { url: 'http://audit.test', apiKey: 'a'.repeat(40) }, logger: { warn() {}, error() {} }, fetch: async () => new Response('{}', { status: 200 }) });
-  const cfg = testConfig({ ...MT, ACTOR_KEYS: 'console' });
-  const { app } = await buildApp({ ...MT, ACTOR_KEYS: 'console' }, { audit, mt: new MtClient(/** @type {any} */ (cfg.mt), { fetch: fake.fetchImpl, lookup: publicLookup }) });
+  const cfg = testConfig({ ...MT, ...ACTORS });
+  const { app } = await buildApp({ ...MT, ...ACTORS }, { audit, mt: new MtClient(/** @type {any} */ (cfg.mt), { fetch: fake.fetchImpl, lookup: publicLookup }) });
   t.after(() => app.close());
   assert.ok((await app.inject({ url: '/v1/info' })).json().capabilities.includes('machine-translation'));
-  const ali = { ...bearer(RW_KEY), 'x-actor': 'ali' };
+  const ali = { ...bearer(RW_KEY), ...as('ali') };
   await app.inject({ method: 'POST', url: '/v1/namespaces', headers: ali, payload: { name: 'web', defaultLocale: 'en', locales: [{ locale: 'tr' }, { locale: 'de' }] } });
   await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/hello', headers: ali, payload: { values: { en: 'Hello {name}' } } });
 

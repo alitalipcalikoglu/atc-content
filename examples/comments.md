@@ -19,7 +19,7 @@ ccurl -X POST $CONTENT/v1/namespaces/web/keys/checkout.pay/comments -d '{
 { "comment": { "id": 41, "author": "ayse.k", "text": "The German text wraps on small phones, see screenshot.", "mediaId": "f_8Jk2mQ", "createdAt": "2026-11-03T10:20:00.000Z" } }
 ```
 
-The author is the actor: the key id, or the person in `X-Actor` for a console key listed in `ACTOR_KEYS`. Leave `mediaId` out for a plain comment.
+The author is the actor: the key id, or the proven person in `X-Actor` for a console key listed in `ACTOR_KEYS`. Leave `mediaId` out for a plain comment.
 
 ## Read the thread
 

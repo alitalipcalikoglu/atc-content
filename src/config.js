@@ -1,5 +1,5 @@
 import { ApiKeyAuth as CoreApiKeyAuth } from '@atc-web/atc-service-core/auth';
-import { ConfigError, EnvReader, parseApiKeys, parseAudit, parseTrustProxyHops } from '@atc-web/atc-service-core/config';
+import { ConfigError, EnvReader, parseActors, parseApiKeys, parseAudit, parseTrustProxyHops } from '@atc-web/atc-service-core/config';
 import { NetGuard } from '@atc-web/atc-service-core/http';
 import { EventPublisher } from './events/event-publisher.js';
 
@@ -26,7 +26,7 @@ export class Config {
     this.dbPath = v.dbPath;
     this.dbBackupDir = v.dbBackupDir;
     this.apiKeys = v.apiKeys;
-    this.actorKeys = v.actorKeys;
+    this.actors = v.actors;
     this.publicBundles = v.publicBundles;
     this.rateLimitMax = v.rateLimitMax;
     this.limits = Object.freeze({ ...v.limits });
@@ -79,7 +79,7 @@ export class Config {
       dbPath: r.optional('DB_PATH') || './data/content.db',
       dbBackupDir: r.optional('DB_BACKUP_DIR') || undefined,
       apiKeys,
-      actorKeys: Config.#actorKeys(r, apiKeys),
+      actors: parseActors(r, apiKeys),
       publicBundles: r.boolean('CONTENT_PUBLIC_BUNDLES', false),
       rateLimitMax: r.integer('RATE_LIMIT_MAX', 1_200, { min: 1 }),
       mt: Config.#parseMt(r),
@@ -115,16 +115,6 @@ export class Config {
       throw new ConfigError(`MT_URL host "${host}" is not in MT_ALLOWED_HOSTS`);
     }
     return { url, apiKey, timeoutMs: r.duration('MT_TIMEOUT_MS', 5_000, { min: 500, max: 30_000 }), allowedHosts, allowPrivate: r.boolean('MT_ALLOW_PRIVATE', false) };
-  }
-
-  /**
-   * `ACTOR_KEYS`: ids of keys allowed to name the acting person in `X-Actor` (the console).
-   * @param {EnvReader} r @param {ApiKey[]} apiKeys
-   */
-  static #actorKeys(r, apiKeys) {
-    const ids = r.optional('ACTOR_KEYS').split(',').map((s) => s.trim()).filter(Boolean);
-    for (const id of ids) if (!apiKeys.some((k) => k.id === id)) throw new ConfigError(`ACTOR_KEYS names "${id}", which is not a key id in the API keys`);
-    return ids;
   }
 
   /**

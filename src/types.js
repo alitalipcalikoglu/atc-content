@@ -47,7 +47,7 @@
  * @property {string} dbPath
  * @property {string} [dbBackupDir]
  * @property {ApiKey[]} apiKeys
- * @property {string[]} actorKeys   Key ids whose `X-Actor` header names the acting person.
+ * @property {{ keys: string[], signingKey: string|null }} actors  Keys that act for people (`ACTOR_KEYS`) and the secret their `X-Actor` is signed with (`ACTOR_SIGNING_KEY`).
  * @property {boolean} publicBundles   Serve `GET /v1/bundles/*` without a key.
  * @property {number} rateLimitMax
  * @property {Limits} limits

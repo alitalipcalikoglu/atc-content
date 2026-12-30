@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ContentError } from '../src/domain/errors.js';
 import { Placeholders } from '../src/domain/rules.js';
-import { RW_KEY, WRITE_KEY, bearer, buildApp } from './helpers.js';
+import { ACTORS, RW_KEY, WRITE_KEY, as, bearer, buildApp } from './helpers.js';
 
 test('ICU: argument names from simple, formatted, plural, select and nested arguments', () => {
   assert.equal(Placeholders.of('{count} ürün'), 'count');
@@ -45,9 +45,9 @@ test('API: ICU values are validated per locale and placeholder sets compared', a
 });
 
 test('API: review workflow, four eyes, stale reviews, filters, PUBLISH_REQUIRES_REVIEW', async () => {
-  const { app } = await buildApp({ PUBLISH_REQUIRES_REVIEW: 'true', ACTOR_KEYS: 'console' });
-  const dev = { ...bearer(RW_KEY), 'x-actor': 'dev.ali' };
-  const lead = { ...bearer(RW_KEY), 'x-actor': 'lead.ayse' };
+  const { app } = await buildApp({ PUBLISH_REQUIRES_REVIEW: 'true', ...ACTORS });
+  const dev = { ...bearer(RW_KEY), ...as('dev.ali') };
+  const lead = { ...bearer(RW_KEY), ...as('lead.ayse') };
   const translator = bearer(WRITE_KEY);
   await app.inject({ method: 'POST', url: '/v1/namespaces', headers: dev, payload: { name: 'web', defaultLocale: 'en', locales: [{ locale: 'tr' }] } });
   await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/hello', headers: dev, payload: { values: { en: 'Hello {name}' } } });

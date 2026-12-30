@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { AuditClient } from '@atc-web/atc-service-core/audit';
 import { ContentError } from '../src/domain/errors.js';
 import { ContentService } from '../src/domain/content-service.js';
-import { READ_KEY, RW_KEY, WRITE_KEY, bearer, buildApp, testService, tickingClock } from './helpers.js';
+import { ACTORS, READ_KEY, RW_KEY, WRITE_KEY, as, bearer, buildApp, testService, tickingClock } from './helpers.js';
 
 /** @param {string} code */
 const fails = (code) => (/** @type {unknown} */ e) => e instanceof ContentError && e.code === code;
@@ -41,9 +41,9 @@ test('comments: at most COMMENTS_PER_KEY per key', () => {
 test('API: comments routes, roles, author or admin delete, audit without the text', async (t) => {
   const ADMIN = 'z'.repeat(40);
   const audit = new AuditClient({ target: { url: 'http://audit.test', apiKey: 'a'.repeat(40) }, logger: { warn() {}, error() {} }, fetch: async () => new Response('{}', { status: 200 }) });
-  const { app } = await buildApp({ CONTENT_API_KEYS: `console:${RW_KEY},viewer:${READ_KEY}:read,translator:${WRITE_KEY}:write,ops:${ADMIN}:admin`, ACTOR_KEYS: 'console' }, { audit });
+  const { app } = await buildApp({ CONTENT_API_KEYS: `console:${RW_KEY},viewer:${READ_KEY}:read,translator:${WRITE_KEY}:write,ops:${ADMIN}:admin`, ...ACTORS }, { audit });
   t.after(() => app.close());
-  const ali = { ...bearer(RW_KEY), 'x-actor': 'ali' };
+  const ali = { ...bearer(RW_KEY), ...as('ali') };
   await app.inject({ method: 'POST', url: '/v1/namespaces', headers: ali, payload: { name: 'web', defaultLocale: 'en' } });
   await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/k', headers: ali, payload: { values: { en: 'K' } } });
   let res = await app.inject({ method: 'POST', url: '/v1/namespaces/web/keys/k/comments', headers: ali, payload: { text: 'secret wording here', mediaId: 'scr-1' } });

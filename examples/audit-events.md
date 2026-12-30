@@ -55,10 +55,10 @@ Targets are `{ "type": "namespace", "id": "<ns>" }`, or `{ "type": "key", "id": 
 
 ## Who is the actor
 
-The actor is the calling API key (`{ "type": "apikey", "id": "<key id>" }`). When the key is listed in `ACTOR_KEYS` (the console) and sends a valid `X-Actor` header, the event names that person instead, and the key moves to `meta.via`:
+The actor is the calling API key (`{ "type": "apikey", "id": "<key id>" }`). When the key is listed in `ACTOR_KEYS` (the console) and `X-Actor` is proven by its signature, the event names that person instead, and the key moves to `meta.via`:
 
 ```json
 { "action": "atc-content.namespace.create", "actor": { "type": "admin", "id": "ayse.k" }, "meta": { "via": "atc-console" } }
 ```
 
-`X-Actor` from any other key is ignored; its events keep the key as actor.
+`X-Actor` from any other key is ignored; its events keep the key as actor. A write refused for a signature that does not verify (`403`) is recorded as `denied` under the key.

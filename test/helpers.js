@@ -1,3 +1,4 @@
+import { ActorToken } from '@atc-web/atc-service-core/actor';
 import { readServiceVersion } from '@atc-web/atc-service-core/fastify';
 import { Config } from '../src/config.js';
 import { Database } from '../src/db.js';
@@ -61,4 +62,17 @@ export async function buildApp(overrides, deps = {}) {
   const app = await new ContentApi({ ...t, version: readServiceVersion(import.meta.url), ...deps }).build();
   await app.ready();
   return { app, ...t };
+}
+
+/** The secret X-Actor is signed with in tests; set next to ACTOR_KEYS. */
+export const ACTOR_SIGNING_KEY = 's'.repeat(64);
+/** Environment under which the `console` key acts for people. */
+export const ACTORS = { ACTOR_KEYS: 'console', ACTOR_SIGNING_KEY };
+
+/**
+ * The headers the console names and proves a person with.
+ * @param {string} person @param {{ keyId?: string, audience?: string, at?: number, role?: string }} [claims]
+ */
+export function as(person, claims = {}) {
+  return ActorToken.headers(ACTOR_SIGNING_KEY, { actor: person, keyId: 'console', audience: 'atc-content', ...claims });
 }

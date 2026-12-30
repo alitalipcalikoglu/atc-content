@@ -37,7 +37,7 @@ Skipped items and why:
 
 | Code | Meaning |
 |---|---|
-| `SELF_REVIEW` | The reviewer is the value's last writer. Through the console the signed-in admin is the actor (`X-Actor`), so two admins can review each other's work with the same console key. |
+| `SELF_REVIEW` | The reviewer is the value's last writer. Through the console the signed-in admin is the actor (`X-Actor`, signed), so two admins can review each other's work with the same console key. |
 | `CHANGED` | `value` was sent and the draft value is different now: someone edited it while you were reading. Look again. |
 | `NOT_FOUND` | No value for that key and locale. |
 | `INVALID_LOCALE` | The locale tag is not valid. |
@@ -48,7 +48,7 @@ Rejecting works the same way with `"decision": "reject"`; put the reason in `not
 
 Approving and rejecting both need a key whose role is at least `REVIEWER_ROLE` (default `readwrite`; `write`, `readwrite` or `admin`). A translator's `write` key can edit but gets `403 FORBIDDEN` on any `decision`. The check runs before the body is looked at. A rollback with `"restoreDraft": true` brings the values back as `approved`, so it needs the same role; a plain rollback needs `write`. Set `REVIEWER_ROLE=write` to let every write-capable key review, or `admin` to keep review to admin keys.
 
-The four-eyes rule holds whatever the role: the value's last writer (key id, or the `X-Actor` person) is skipped with `SELF_REVIEW`.
+The four-eyes rule holds whatever the role: the value's last writer (key id, or the person proven in `X-Actor`) is skipped with `SELF_REVIEW`.
 
 ## Assign reviews
 

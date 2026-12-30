@@ -4,7 +4,7 @@ import { AuditClient } from '@atc-web/atc-service-core/audit';
 import { Config, ConfigError } from '../src/config.js';
 import { ContentError } from '../src/domain/errors.js';
 import { ApiKeyAuth } from '../src/http/api-key-auth.js';
-import { READ_KEY, RW_KEY, WRITE_KEY, bearer, buildApp, testEnv, testService, tickingClock } from './helpers.js';
+import { ACTORS, READ_KEY, RW_KEY, WRITE_KEY, as, bearer, buildApp, testEnv, testService, tickingClock } from './helpers.js';
 
 /** @param {string} code */
 const fails = (code) => (/** @type {unknown} */ e) => e instanceof ContentError && e.code === code;
@@ -37,9 +37,9 @@ test('assignReview: assign, clear, the writer cannot be assigned, survives a val
 test('API: PATCH .../reviews/:id and GET /v1/reviews across namespaces with scopes and cursor', async (t) => {
   const SCOPED = 's'.repeat(40);
   const audit = new AuditClient({ target: { url: 'http://audit.test', apiKey: 'a'.repeat(40) }, logger: { warn() {}, error() {} }, fetch: async () => new Response('{}', { status: 200 }) });
-  const { app } = await buildApp({ CONTENT_API_KEYS: `console:${RW_KEY},viewer:${READ_KEY}:read,translator:${WRITE_KEY}:write,site:${SCOPED}:read:shop`, ACTOR_KEYS: 'console' }, { audit });
+  const { app } = await buildApp({ CONTENT_API_KEYS: `console:${RW_KEY},viewer:${READ_KEY}:read,translator:${WRITE_KEY}:write,site:${SCOPED}:read:shop`, ...ACTORS }, { audit });
   t.after(() => app.close());
-  const pm = { ...bearer(RW_KEY), 'x-actor': 'pm' };
+  const pm = { ...bearer(RW_KEY), ...as('pm') };
   for (const ns of ['shop', 'web']) {
     await app.inject({ method: 'POST', url: '/v1/namespaces', headers: pm, payload: { name: ns, defaultLocale: 'en', locales: [{ locale: 'tr' }] } });
     await app.inject({ method: 'PUT', url: `/v1/namespaces/${ns}/keys/a`, headers: pm, payload: { values: { en: 'A' } } });
@@ -68,7 +68,7 @@ test('API: PATCH .../reviews/:id and GET /v1/reviews across namespaces with scop
   assert.equal((await app.inject({ url: '/v1/namespaces/web/keys/a', headers: bearer(READ_KEY) })).json().key.review.tr.assignee, 'lead.ayse');
 
   // Four eyes still apply to the assignee: the translator cannot approve their own value even with the role.
-  const self = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: { ...bearer(RW_KEY), 'x-actor': 'translator' }, payload: { decision: 'approve', items: [{ key: 'a', locale: 'tr' }] } });
+  const self = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: { ...bearer(RW_KEY), ...as('translator') }, payload: { decision: 'approve', items: [{ key: 'a', locale: 'tr' }] } });
   assert.equal(self.json().skipped[0].code, 'SELF_REVIEW');
   const denied = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: bearer(WRITE_KEY), payload: { decision: 'approve', items: 'not even valid' } });
   assert.deepEqual([denied.statusCode, denied.json().error.code], [403, 'FORBIDDEN'], 'the reviewer-role check runs before body validation');
@@ -100,9 +100,9 @@ test('REVIEWER_ROLE: lowered to write, a write key approves and rejects; raised 
     const { app } = await buildApp({ CONTENT_API_KEYS: keys, REVIEWER_ROLE: role });
     t.after(() => app.close());
     await app.inject({ method: 'POST', url: '/v1/namespaces', headers: bearer(ADMIN), payload: { name: 'web', defaultLocale: 'en' } });
-    await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/a', headers: { ...bearer(ADMIN), 'x-actor': 'dev' }, payload: { values: { en: 'A' } } });
+    await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/a', headers: { ...bearer(ADMIN), ...as('dev') }, payload: { values: { en: 'A' } } });
     for (const decision of ['reject', 'approve']) {
-      const res = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: { ...bearer(key), 'x-actor': 'lead' }, payload: { decision, items: [{ key: 'a', locale: 'en' }] } });
+      const res = await app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers: { ...bearer(key), ...as('lead') }, payload: { decision, items: [{ key: 'a', locale: 'en' }] } });
       assert.equal(res.statusCode, status, `REVIEWER_ROLE=${role}, ${decision}`);
     }
   }
@@ -123,4 +123,19 @@ test('REVIEWER_ROLE gates a rollback that restores the draft (values come back a
   assert.equal((await rollback(WRITE_KEY, { release: 1 })).statusCode, 201);
   assert.equal((await rollback(WRITE_KEY, { release: 1, restoreDraft: false })).statusCode, 201);
   assert.equal((await rollback(RW_KEY, { release: 1, restoreDraft: true })).statusCode, 201);
+});
+
+test('four eyes: a key that acts for people cannot review its own value by leaving X-Actor out', async (t) => {
+  const { app } = await buildApp({ ...ACTORS });
+  t.after(() => app.close());
+  const ali = { ...bearer(RW_KEY), ...as('ali') };
+  await app.inject({ method: 'POST', url: '/v1/namespaces', headers: ali, payload: { name: 'web', defaultLocale: 'en' } });
+  await app.inject({ method: 'PUT', url: '/v1/namespaces/web/keys/a', headers: ali, payload: { values: { en: 'A' } } });
+  const review = (/** @type {Record<string, string>} */ headers) => app.inject({ method: 'POST', url: '/v1/namespaces/web/review', headers, payload: { decision: 'approve', items: [{ key: 'a', locale: 'en' }] } });
+  const state = async () => (await app.inject({ url: '/v1/namespaces/web/keys/a', headers: bearer(RW_KEY) })).json().key.review.en.state;
+  assert.equal((await review(ali)).json().skipped[0].code, 'SELF_REVIEW');
+  assert.deepEqual([(await review(bearer(RW_KEY))).json().error?.code, await state()], ['ACTOR_REQUIRED', 'pending'], 'not taken for the key, which is someone else');
+  assert.deepEqual([(await review({ ...bearer(RW_KEY), 'x-actor': 'lead' })).json().error?.code, await state()], ['ACTOR_REQUIRED', 'pending'], 'nor for a name nobody proved');
+  assert.equal((await review({ ...bearer(RW_KEY), ...as('lead') })).statusCode, 200);
+  assert.equal(await state(), 'approved');
 });
