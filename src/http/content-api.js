@@ -39,7 +39,7 @@ export class ContentApi {
    * @param {string} deps.version
    * @param {import('../types.js').Logger} [deps.logger]
    * @param {import('@atc-web/atc-service-core/audit').AuditClient} [deps.audit]
-   * @param {import('../events/event-publisher.js').EventPublisher} [deps.publisher]
+   * @param {import('@atc-web/atc-service-core/events').EventPublisher} [deps.publisher]
    * @param {MtClient|null} [deps.mt]  Machine translation hook; built from `config.mt` when not given.
    */
   constructor({ config, audit, publisher, service, content, releases, db, version, logger, mt }) {

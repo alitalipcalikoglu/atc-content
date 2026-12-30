@@ -1,7 +1,7 @@
 import { ApiKeyAuth as CoreApiKeyAuth } from '@atc-web/atc-service-core/auth';
 import { ConfigError, EnvReader, parseActors, parseApiKeys, parseAudit, parseTrustedProxies } from '@atc-web/atc-service-core/config';
+import { WebhookOutClient } from '@atc-web/atc-service-core/events';
 import { NetGuard } from '@atc-web/atc-service-core/http';
-import { EventPublisher } from './events/event-publisher.js';
 
 /** @typedef {import('./types.js').ApiKey} ApiKey */
 /** @typedef {import('./types.js').KeyRole} KeyRole */
@@ -74,7 +74,7 @@ export class Config {
       tls: certPath ? { certPath, keyPath } : null,
       audit: parseAudit(r),
       auditDrainMs: r.duration('AUDIT_DRAIN_MS', 5_000, { min: 0, max: 60_000 }),
-      webhookOut: EventPublisher.parseEnv(r, ConfigError),
+      webhookOut: WebhookOutClient.parseEnv(r),
       bodyLimit: r.integer('BODY_LIMIT', 1_048_576, { min: 1_024 }),
       dbPath: r.optional('DB_PATH') || './data/content.db',
       dbBackupDir: r.optional('DB_BACKUP_DIR') || undefined,
