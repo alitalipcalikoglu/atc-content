@@ -152,7 +152,7 @@ UUID), `traceId`/`spanId`, `authorization` redacted. Probes and metrics log at `
 are logged with the error object; error bodies are `{ error: { code, message, details? } }`.
 
 ## Tracing
-`X-Request-Id` is accepted (up to 128 characters) or generated; `traceparent` is continued when `TRUST_PROXY=true`
+`X-Request-Id` is accepted (up to 128 characters) or generated; `traceparent` is continued when `TRUST_PROXY_HOPS` is above 0
 (`registerRequestContext`), otherwise a fresh trace starts. The only outbound request-path call goes
 to the machine translation hook, an external system: no trace or request-id headers are sent to it.
 

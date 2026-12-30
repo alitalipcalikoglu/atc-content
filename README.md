@@ -123,9 +123,9 @@ All configuration is environment variables; see [.env.example](.env.example) for
 | `HISTORY_KEEP` | `50` | History entries kept per key and locale (1 to 10 000); older ones are deleted on write |
 | `MT_URL`, `MT_API_KEY` | empty | Machine translation hook (both or neither): full endpoint URL, https (http only with `ALLOW_INSECURE_URLS=true`), called with `Authorization: Bearer MT_API_KEY` |
 | `MT_ALLOWED_HOSTS` | the host of `MT_URL` | Hosts (or parent domains) the hook may be on; `MT_URL` must match one |
-| `MT_ALLOW_PRIVATE` | `false` | Allow the hook to resolve to private or loopback addresses (an on-premises MT server) |
+| `MT_ALLOW_PRIVATE` | `false` | Allow the hook to resolve to private or loopback addresses (an on-premises MT server); link-local and cloud metadata addresses are refused in every case |
 | `MT_TIMEOUT_MS` | `5000` | One hook call, 500 to 30 000 ms, no retry; DNS lookup, connect and response share this one budget. Above 5 000 it lengthens the shutdown budget: raise PM2 `kill_timeout` with it |
-| `TRUST_PROXY` | `false` | Trust `X-Forwarded-*` and `traceparent` from a reverse proxy |
+| `TRUST_PROXY_HOPS` | `0` | Reverse proxies in front of this service that append to `X-Forwarded-For` (the client address and `traceparent` are taken from them); behind atc-gateway `1` plus the gateway's own `TRUST_PROXY_HOPS`. The former `TRUST_PROXY` is refused at startup |
 | `TLS_CERT_PATH`, `TLS_KEY_PATH` | empty | Serve HTTPS directly (both or neither) |
 | `WEBHOOK_OUT_URL`, `WEBHOOK_OUT_API_KEY`, `WEBHOOK_OUT_TIMEOUT_MS` | empty, empty, `5000` | Publish events to atc-webhook-out (URL and key both or neither; a `publish` key) |
 | `AUDIT_URL`, `AUDIT_API_KEY` | empty | Forward audit events (both or neither) |
