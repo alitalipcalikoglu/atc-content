@@ -147,12 +147,17 @@ automatically. Self-contained: no ordering constraint with other services' data.
 alert on a rising `dropped`, a `pending` that does not drain or a non-zero `refused_status`.
 
 ## Logging
+
+Request lines name the route (`req.url` is its pattern, with generated ids filled in), never the URL: no query string,
+address, search term or token. Error texts lose credentials, path and query of URLs, e-mail addresses and quoted JSON
+input (service-core `LogFields`).
+
 Fastify request logging via service-core `requestOptions`: `reqId` (from `X-Request-Id` or a fresh
 UUID), `traceId`/`spanId`, `authorization` redacted. Probes and metrics log at `warn`. 5xx errors
 are logged with the error object; error bodies are `{ error: { code, message, details? } }`.
 
 ## Tracing
-`X-Request-Id` is accepted (up to 128 characters) or generated; `traceparent` is continued when `TRUST_PROXY_HOPS` is above 0
+`X-Request-Id` is accepted (up to 128 characters) or generated; `traceparent` is continued from one of the `TRUSTED_PROXIES`
 (`registerRequestContext`), otherwise a fresh trace starts. The only outbound request-path call goes
 to the machine translation hook, an external system: no trace or request-id headers are sent to it.
 
