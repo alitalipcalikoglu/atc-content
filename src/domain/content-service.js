@@ -45,6 +45,8 @@ export class ContentService {
     this.publisher = publisher ?? { publish: () => false };
     /** Serialized bundle bodies by namespace, release and locale. @type {Map<string, { body: string, etag: string }>} */
     this.bundleCache = new Map();
+    /** Locales of each namespace's newest release, so that asking for another one does not parse it. @type {Map<string, { number: number, locales: Set<string> }>} */
+    this.releaseLocales = new Map();
     /** Process-local bundle request counters by namespace and outcome. @type {Map<string, { ok: number, notModified: number }>} */
     this.bundleRequests = new Map();
   }
@@ -119,22 +121,24 @@ export class ContentService {
     this.namespace(name);
     this.content.deleteNamespace(name);
     for (const k of this.bundleCache.keys()) if (k.startsWith(`${name}\u0000`)) this.bundleCache.delete(k);
+    this.releaseLocales.delete(name);
     this.bundleRequests.delete(name);
   }
 
   /** Counts for one namespace, as shown in lists and stats. @param {NamespaceRow} ns */
   summary(ns) {
-    const locales = this.content.locales(ns.name);
-    const missing = this.content.missing(ns.name);
-    const latest = this.releases.latest(ns.name) ?? null;
+    const { keys, blocked } = this.content.totals(ns.name);
+    const counts = this.content.counts(ns.name).map((c) => ({ ...c, values: c.pending + c.approved + c.rejected }));
     return {
-      locales,
-      keys: this.content.keyCount(ns.name),
-      missing,
-      mismatched: this.content.mismatched(ns.name).length + this.content.orphans(ns.name).length,
-      latest,
+      locales: this.content.locales(ns.name),
+      keys,
+      /** Locale to keys without a value; locales that miss nothing are left out. */
+      missing: new Map(counts.filter((c) => c.values < keys).map((c) => [c.locale, keys - c.values])),
+      mismatched: blocked,
+      latest: this.releases.latest(ns.name) ?? null,
       unpublishedChanges: ns.published_version === null || ns.published_version !== ns.draft_version,
-      review: this.content.reviewCounts(ns.name),
+      /** Values by review state; locales without a value are left out. @type {Record<string, { pending: number, approved: number, rejected: number }>} */
+      review: Object.fromEntries(counts.filter((c) => c.values > 0).map(({ locale, pending, approved, rejected }) => [locale, { pending, approved, rejected }])),
     };
   }
 
@@ -595,8 +599,7 @@ export class ContentService {
     } else {
       const latest = this.releases.latest(ns);
       if (!latest) throw new ContentError('NOT_PUBLISHED', `"${ns}" has no published release`);
-      const content = /** @type {ReleaseContent} */ (this.releases.content(ns, latest.number));
-      if (!content.locales.some((l) => l.locale === locale)) throw new ContentError('LOCALE_NOT_FOUND', `locale "${locale}" is not in release ${latest.number} of "${ns}"`);
+      const content = this.#latestContent(ns, latest.number, locale);
       for (const [key, k] of Object.entries(content.keys)) if (k.values[locale] !== undefined) flat[key] = k.values[locale];
       release = latest.number;
     }
@@ -760,9 +763,8 @@ export class ContentService {
     const cacheKey = `${ns}\u0000${latest.number}\u0000${locale}`;
     const hit = this.bundleCache.get(cacheKey);
     if (hit) return hit;
-    const content = /** @type {ReleaseContent} */ (this.releases.content(ns, latest.number));
+    const content = this.#latestContent(ns, latest.number, locale);
     const fallbacks = new Map(content.locales.map((l) => [l.locale, l.fallback]));
-    if (!fallbacks.has(locale)) throw new ContentError('LOCALE_NOT_FOUND', `locale "${locale}" is not in release ${latest.number} of "${ns}"`);
     const chain = Locales.chain(locale, fallbacks, content.defaultLocale);
     /** @type {Record<string, string>} */
     const strings = {};
@@ -777,6 +779,22 @@ export class ContentService {
     if (this.bundleCache.size >= ContentService.BUNDLE_CACHE_MAX) this.bundleCache.clear();
     this.bundleCache.set(cacheKey, entry);
     return entry;
+  }
+
+  /**
+   * Content of the newest release, which must hold `locale`. The release's locales are remembered, so
+   * requests for a locale it does not have read and parse it once at most.
+   * @param {string} ns @param {number} number @param {string} locale @returns {ReleaseContent}
+   */
+  #latestContent(ns, number, locale) {
+    const refuse = () => new ContentError('LOCALE_NOT_FOUND', `locale "${locale}" is not in release ${number} of "${ns}"`);
+    const known = this.releaseLocales.get(ns);
+    if (known?.number === number && !known.locales.has(locale)) throw refuse();
+    const content = /** @type {ReleaseContent} */ (this.releases.content(ns, number));
+    const locales = new Set(content.locales.map((l) => l.locale));
+    this.releaseLocales.set(ns, { number, locales });
+    if (!locales.has(locale)) throw refuse();
+    return content;
   }
 
   /** @param {string} ns @param {'ok'|'notModified'} outcome */

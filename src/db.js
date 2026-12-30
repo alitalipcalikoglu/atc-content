@@ -136,5 +136,91 @@ export class Database extends CoreDatabase {
     -- 'human' = written by a person or a client. Any later write sets it again.
     ALTER TABLE translations ADD COLUMN origin TEXT NOT NULL DEFAULT 'human' CHECK (origin IN ('human', 'mt'));
     `,
+    `
+    -- Counters behind GET /v1/stats, /metrics and the namespace views, kept by triggers so that reading
+    -- them costs a few rows however many values there are. draft_totals.blocked counts the values in
+    -- other locales that stop a publish: no default-locale value, or placeholders that differ from it.
+    CREATE TABLE draft_totals (
+      ns      TEXT PRIMARY KEY REFERENCES namespaces(name) ON DELETE CASCADE,
+      keys    INTEGER NOT NULL DEFAULT 0,
+      blocked INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID;
+    CREATE TABLE draft_counts (
+      ns       TEXT NOT NULL,
+      locale   TEXT NOT NULL,
+      pending  INTEGER NOT NULL DEFAULT 0,
+      approved INTEGER NOT NULL DEFAULT 0,
+      rejected INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (ns, locale),
+      FOREIGN KEY (ns, locale) REFERENCES locales(ns, locale) ON DELETE CASCADE
+    ) WITHOUT ROWID;
+
+    INSERT INTO draft_totals (ns, keys, blocked)
+      SELECT n.name, (SELECT COUNT(*) FROM keys k WHERE k.ns = n.name),
+        (SELECT COUNT(*) FROM translations t LEFT JOIN translations d ON d.ns = t.ns AND d.key = t.key AND d.locale = n.default_locale
+          WHERE t.ns = n.name AND t.locale <> n.default_locale AND (d.key IS NULL OR d.placeholders <> t.placeholders))
+      FROM namespaces n;
+    INSERT INTO draft_counts (ns, locale, pending, approved, rejected)
+      SELECT l.ns, l.locale, COALESCE(SUM(t.review = 'pending'), 0), COALESCE(SUM(t.review = 'approved'), 0), COALESCE(SUM(t.review = 'rejected'), 0)
+      FROM locales l LEFT JOIN translations t ON t.ns = l.ns AND t.locale = l.locale GROUP BY l.ns, l.locale;
+
+    -- Release metadata without the content: created_by and created_at sit behind it in the row, so
+    -- reading them there walks every page of a release that can hold megabytes.
+    CREATE INDEX releases_meta ON releases (ns, number, note, rollback_of, key_count, created_by, created_at);
+
+    CREATE TRIGGER draft_totals_namespace AFTER INSERT ON namespaces BEGIN
+      INSERT INTO draft_totals (ns) VALUES (NEW.name);
+    END;
+    CREATE TRIGGER draft_counts_locale AFTER INSERT ON locales BEGIN
+      INSERT INTO draft_counts (ns, locale) VALUES (NEW.ns, NEW.locale);
+    END;
+    CREATE TRIGGER draft_totals_key_insert AFTER INSERT ON keys BEGIN
+      UPDATE draft_totals SET keys = keys + 1 WHERE ns = NEW.ns;
+    END;
+    CREATE TRIGGER draft_totals_key_delete AFTER DELETE ON keys BEGIN
+      UPDATE draft_totals SET keys = keys - 1 WHERE ns = OLD.ns;
+    END;
+    CREATE TRIGGER draft_counts_insert AFTER INSERT ON translations BEGIN
+      UPDATE draft_counts SET pending = pending + (NEW.review = 'pending'), approved = approved + (NEW.review = 'approved'), rejected = rejected + (NEW.review = 'rejected')
+        WHERE ns = NEW.ns AND locale = NEW.locale;
+    END;
+    CREATE TRIGGER draft_counts_delete AFTER DELETE ON translations BEGIN
+      UPDATE draft_counts SET pending = pending - (OLD.review = 'pending'), approved = approved - (OLD.review = 'approved'), rejected = rejected - (OLD.review = 'rejected')
+        WHERE ns = OLD.ns AND locale = OLD.locale;
+    END;
+    CREATE TRIGGER draft_counts_review AFTER UPDATE OF review ON translations WHEN OLD.review <> NEW.review BEGIN
+      UPDATE draft_counts SET pending = pending + (NEW.review = 'pending') - (OLD.review = 'pending'),
+        approved = approved + (NEW.review = 'approved') - (OLD.review = 'approved'), rejected = rejected + (NEW.review = 'rejected') - (OLD.review = 'rejected')
+        WHERE ns = NEW.ns AND locale = NEW.locale;
+    END;
+
+    -- A value of another locale is blocked on its own; the default value decides for every other locale of its key.
+    CREATE TRIGGER draft_blocked_insert_other AFTER INSERT ON translations WHEN NEW.locale <> (SELECT default_locale FROM namespaces WHERE name = NEW.ns) BEGIN
+      UPDATE draft_totals SET blocked = blocked + 1 - EXISTS (SELECT 1 FROM translations d WHERE d.ns = NEW.ns AND d.key = NEW.key AND d.locale = (SELECT default_locale FROM namespaces WHERE name = NEW.ns) AND d.placeholders = NEW.placeholders) WHERE ns = NEW.ns;
+    END;
+    CREATE TRIGGER draft_blocked_insert_default AFTER INSERT ON translations WHEN NEW.locale = (SELECT default_locale FROM namespaces WHERE name = NEW.ns) BEGIN
+      UPDATE draft_totals SET blocked = blocked - (SELECT COUNT(*) FROM translations o WHERE o.ns = NEW.ns AND o.key = NEW.key AND o.locale <> NEW.locale AND o.placeholders = NEW.placeholders) WHERE ns = NEW.ns;
+    END;
+    CREATE TRIGGER draft_blocked_delete_other AFTER DELETE ON translations WHEN OLD.locale <> (SELECT default_locale FROM namespaces WHERE name = OLD.ns) BEGIN
+      UPDATE draft_totals SET blocked = blocked - 1 + EXISTS (SELECT 1 FROM translations d WHERE d.ns = OLD.ns AND d.key = OLD.key AND d.locale = (SELECT default_locale FROM namespaces WHERE name = OLD.ns) AND d.placeholders = OLD.placeholders) WHERE ns = OLD.ns;
+    END;
+    CREATE TRIGGER draft_blocked_delete_default AFTER DELETE ON translations WHEN OLD.locale = (SELECT default_locale FROM namespaces WHERE name = OLD.ns) BEGIN
+      UPDATE draft_totals SET blocked = blocked + (SELECT COUNT(*) FROM translations o WHERE o.ns = OLD.ns AND o.key = OLD.key AND o.locale <> OLD.locale AND o.placeholders = OLD.placeholders) WHERE ns = OLD.ns;
+    END;
+    CREATE TRIGGER draft_blocked_update_other AFTER UPDATE OF placeholders ON translations
+      WHEN OLD.placeholders <> NEW.placeholders AND NEW.locale <> (SELECT default_locale FROM namespaces WHERE name = NEW.ns) BEGIN
+      UPDATE draft_totals SET blocked = blocked + EXISTS (SELECT 1 FROM translations d WHERE d.ns = NEW.ns AND d.key = NEW.key AND d.locale = (SELECT default_locale FROM namespaces WHERE name = NEW.ns) AND d.placeholders = OLD.placeholders)
+        - EXISTS (SELECT 1 FROM translations d WHERE d.ns = NEW.ns AND d.key = NEW.key AND d.locale = (SELECT default_locale FROM namespaces WHERE name = NEW.ns) AND d.placeholders = NEW.placeholders) WHERE ns = NEW.ns;
+    END;
+    CREATE TRIGGER draft_blocked_update_default AFTER UPDATE OF placeholders ON translations
+      WHEN OLD.placeholders <> NEW.placeholders AND NEW.locale = (SELECT default_locale FROM namespaces WHERE name = NEW.ns) BEGIN
+      UPDATE draft_totals SET blocked = blocked + (SELECT COUNT(*) FROM translations o WHERE o.ns = NEW.ns AND o.key = NEW.key AND o.locale <> NEW.locale AND o.placeholders = OLD.placeholders)
+        - (SELECT COUNT(*) FROM translations o WHERE o.ns = NEW.ns AND o.key = NEW.key AND o.locale <> NEW.locale AND o.placeholders = NEW.placeholders) WHERE ns = NEW.ns;
+    END;
+    CREATE TRIGGER draft_blocked_default_locale AFTER UPDATE OF default_locale ON namespaces WHEN OLD.default_locale <> NEW.default_locale BEGIN
+      UPDATE draft_totals SET blocked = (SELECT COUNT(*) FROM translations t LEFT JOIN translations d ON d.ns = t.ns AND d.key = t.key AND d.locale = NEW.default_locale
+        WHERE t.ns = NEW.name AND t.locale <> NEW.default_locale AND (d.key IS NULL OR d.placeholders <> t.placeholders)) WHERE ns = NEW.name;
+    END;
+    `,
   ];
 }

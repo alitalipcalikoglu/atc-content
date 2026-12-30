@@ -10,11 +10,11 @@ export class ReleaseStore {
     const M = ReleaseStore.META;
     this.stmt = {
       insert: db.prepare(`INSERT INTO releases (${M}, content) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-      latest: db.prepare(`SELECT ${M} FROM releases WHERE ns = ? ORDER BY number DESC LIMIT 1`),
+      latest: db.prepare(`SELECT ${M} FROM releases INDEXED BY releases_meta WHERE ns = ? ORDER BY number DESC LIMIT 1`),
       maxNumber: db.prepare('SELECT COALESCE(MAX(number), 0) AS n FROM releases WHERE ns = ?'),
-      get: db.prepare(`SELECT ${M} FROM releases WHERE ns = ? AND number = ?`),
+      get: db.prepare(`SELECT ${M} FROM releases INDEXED BY releases_meta WHERE ns = ? AND number = ?`),
       content: db.prepare('SELECT content FROM releases WHERE ns = ? AND number = ?'),
-      page: db.prepare(`SELECT ${M} FROM releases WHERE ns = ? AND number < ? ORDER BY number DESC LIMIT ?`),
+      page: db.prepare(`SELECT ${M} FROM releases INDEXED BY releases_meta WHERE ns = ? AND number < ? ORDER BY number DESC LIMIT ?`),
       prune: db.prepare('DELETE FROM releases WHERE ns = ? AND number <= ?'),
       total: db.prepare('SELECT COUNT(*) AS n FROM releases'),
     };

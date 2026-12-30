@@ -62,7 +62,14 @@ Schema (`Database.MIGRATIONS[0]`):
 
 - `translations.origin` (v7): `human` or `mt` (stored from the machine translation hook, not edited since).
 
-Migrations: 7 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`, v5 review assignment, v6 translation memory index, v7 `translations.origin`); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
+- `draft_totals` (`ns` PK, `keys`, `blocked`) and `draft_counts` (`(ns, locale)` PK, `pending`, `approved`,
+  `rejected`), v8: counters kept by triggers on `namespaces`, `locales`, `keys` and `translations`. `GET /v1/stats`,
+  `/metrics` and the namespace views read them instead of the values, so their cost does not grow with the
+  number of values. `blocked` counts values without a default-locale value or with other placeholders.
+- Index `releases_meta` (v8) covers every release column except `content`: listing releases or checking the
+  newest one does not read their content.
+
+Migrations: 8 so far (v1 the tables above, v2 the review workflow columns, v3 `translation_history`, v4 `key_comments`, v5 review assignment, v6 translation memory index, v7 `translations.origin`, v8 the counters and `releases_meta`; about 0.3 s for 200 000 values); ordered SQL blocks, each in `BEGIN IMMEDIATE`/`COMMIT`, tracked by `PRAGMA user_version`
 and `schema_migrations`; an existing database is snapshotted with `VACUUM INTO` before the first
 pending migration. A database newer than the build refuses to open. No down migrations.
 
@@ -92,7 +99,8 @@ exits immediately.
 - Import reports list at most 100 invalid entries (`invalidCount` has the total) and 100 removed keys (`removed` has the total).
 - Translation memory: the first 256 characters of each value are indexed (at most 258 grams per value); a query sends at most 257 grams and returns at most 10 suggestions. Measured worst case (40 000 near-identical values): about 1 s per query, 3 s for a 20 000-key import including indexing.
 - Release diff: at most 10 000 entries (`truncated: true` beyond). Comments: 1 000 per key, 2 000 characters each.
-- Bundle cache: at most 1 000 serialized bundles in memory, reset when full.
+- Bundle cache: at most 1 000 serialized bundles in memory, reset when full. The locales of each namespace's
+  newest release are remembered too, so asking for a locale it does not have parses the release once at most.
 - `RATE_LIMIT_MAX` (1 200) requests per minute per key, per IP for anonymous bundle requests.
 - PM2 `max_memory_restart: '300M'`.
 

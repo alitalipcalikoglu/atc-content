@@ -36,14 +36,14 @@ export class ContentStore {
       key: db.prepare('SELECT ns, key, description, created_at, updated_at FROM keys WHERE ns = ? AND key = ?'),
       updateKey: db.prepare('UPDATE keys SET description = ?, updated_at = ? WHERE ns = ? AND key = ?'),
       deleteKey: db.prepare('DELETE FROM keys WHERE ns = ? AND key = ?'),
-      keyCount: db.prepare('SELECT COUNT(*) AS n FROM keys WHERE ns = ?'),
+      totals: db.prepare('SELECT keys, blocked FROM draft_totals WHERE ns = ?'),
       allKeys: db.prepare('SELECT ns, key, description, created_at, updated_at FROM keys WHERE ns = ? ORDER BY key'),
       upsertTr: db.prepare(`INSERT INTO translations (ns, key, locale, value, placeholders, updated_by, updated_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(ns, key, locale) DO UPDATE SET value = excluded.value, placeholders = excluded.placeholders, updated_by = excluded.updated_by, updated_at = excluded.updated_at, origin = excluded.origin,
           review = 'pending', reviewed_by = NULL, reviewed_at = NULL, review_note = NULL`),
       assign: db.prepare('UPDATE translations SET assignee = ?, assigned_by = ?, assigned_at = ? WHERE ns = ? AND key = ? AND locale = ?'),
       setReview: db.prepare('UPDATE translations SET review = ?, reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE ns = ? AND key = ? AND locale = ?'),
-      reviewCounts: db.prepare('SELECT locale, review, COUNT(*) AS n FROM translations WHERE ns = ? GROUP BY locale, review'),
+      counts: db.prepare('SELECT locale, pending, approved, rejected FROM draft_counts WHERE ns = ? ORDER BY locale'),
       unapproved: db.prepare("SELECT key, locale, review FROM translations WHERE ns = ? AND review <> 'approved' ORDER BY key, locale"),
       tr: db.prepare(`SELECT ${T} FROM translations WHERE ns = ? AND key = ? AND locale = ?`),
       trOfKey: db.prepare(`SELECT ${T} FROM translations WHERE ns = ? AND key = ? ORDER BY locale`),
@@ -60,11 +60,7 @@ export class ContentStore {
       commentCount: db.prepare('SELECT COUNT(*) AS n FROM key_comments WHERE ns = ? AND key = ?'),
       deleteComment: db.prepare('DELETE FROM key_comments WHERE id = ?'),
       deleteKeyComments: db.prepare('DELETE FROM key_comments WHERE ns = ? AND key = ?'),
-      // Missing: (key, locale) pairs without a value. Mismatched: values whose placeholder set
-      // differs from the default locale's value for the same key.
-      missing: db.prepare(`SELECT l.locale AS locale, COUNT(*) AS n FROM keys k JOIN locales l ON l.ns = k.ns
-        LEFT JOIN translations t ON t.ns = k.ns AND t.key = k.key AND t.locale = l.locale
-        WHERE k.ns = ? AND t.key IS NULL GROUP BY l.locale`),
+      // Values whose placeholder set differs from the default locale's value for the same key.
       mismatched: db.prepare(`SELECT t.key AS key, t.locale AS locale FROM translations t
         JOIN namespaces n ON n.name = t.ns
         JOIN translations d ON d.ns = t.ns AND d.key = t.key AND d.locale = n.default_locale
@@ -169,7 +165,15 @@ export class ContentStore {
 
   /** @param {string} ns */
   keyCount(ns) {
-    return Number(/** @type {{ n: number }} */ (this.stmt.keyCount.get(ns)).n);
+    return this.totals(ns).keys;
+  }
+
+  /**
+   * Maintained counters of a draft (see `draft_totals` in db.js): keys, and values that block a publish
+   * because of the default locale. @param {string} ns @returns {{ keys: number, blocked: number }}
+   */
+  totals(ns) {
+    return /** @type {{ keys: number, blocked: number }|undefined} */ (this.stmt.totals.get(ns)) ?? { keys: 0, blocked: 0 };
   }
 
   /** @param {string} ns @returns {KeyRow[]} */
@@ -336,22 +340,17 @@ export class ContentStore {
     return /** @type {TranslationRow[]} */ (this.db.prepare(`SELECT ${ContentStore.TR} FROM translations WHERE ${where.join(' AND ')} ORDER BY ns, key, locale LIMIT ?`).all(...args));
   }
 
-  /** @param {string} ns @returns {Record<string, { pending: number, approved: number, rejected: number }>} by locale */
-  reviewCounts(ns) {
-    /** @type {Record<string, { pending: number, approved: number, rejected: number }>} */
-    const out = {};
-    for (const r of /** @type {{ locale: string, review: 'pending'|'approved'|'rejected', n: number }[]} */ (this.stmt.reviewCounts.all(ns))) (out[r.locale] ??= { pending: 0, approved: 0, rejected: 0 })[r.review] = Number(r.n);
-    return out;
+  /**
+   * Maintained value counts of a draft by locale and review state; every configured locale has a row.
+   * @param {string} ns @returns {{ locale: string, pending: number, approved: number, rejected: number }[]}
+   */
+  counts(ns) {
+    return /** @type {{ locale: string, pending: number, approved: number, rejected: number }[]} */ (this.stmt.counts.all(ns));
   }
 
   /** Values not approved yet. @param {string} ns @returns {{ key: string, locale: string, review: string }[]} */
   unapproved(ns) {
     return /** @type {{ key: string, locale: string, review: string }[]} */ (this.stmt.unapproved.all(ns));
-  }
-
-  /** @param {string} ns @returns {Map<string, number>} locale -> keys without a value */
-  missing(ns) {
-    return new Map(/** @type {{ locale: string, n: number }[]} */ (this.stmt.missing.all(ns)).map((r) => [r.locale, Number(r.n)]));
   }
 
   /** @param {string} ns @returns {{ key: string, locale: string }[]} */
