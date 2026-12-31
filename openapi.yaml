@@ -123,7 +123,9 @@ paths:
     get:
       operationId: atc-content.metrics.get
       summary: Prometheus text-format metrics
-      description: Requires a `read`-capable API key. Not rate-limited.
+      description: >
+        Requires a `read`-capable API key without namespace scopes: the lines name every namespace, so a
+        scoped key gets `403 FORBIDDEN`. Not rate-limited.
       tags: [ops]
       x-stack-visibility: operational
       responses:

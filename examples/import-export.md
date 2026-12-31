@@ -34,7 +34,7 @@ ccurl -X POST $CONTENT/v1/namespaces/web/import -d '{
 }
 ```
 
-Valid entries are applied, invalid ones reported (the first 100; `invalidCount` is the total). The default mode, `merge`, never deletes anything.
+Valid entries are applied, invalid ones reported; a new key whose value is refused is not created (the first 100; `invalidCount` is the total). The default mode, `merge`, never deletes anything.
 
 ## Then the translations
 

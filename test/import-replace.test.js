@@ -56,3 +56,23 @@ test('API: mode and ?dryRun=true on import', async (t) => {
   assert.equal((await app.inject({ method: 'POST', url: '/v1/namespaces/web/import', headers: h, payload: { locale: 'en', mode: 'wipe', strings: {} } })).json().error.code, 'VALIDATION_FAILED');
   assert.equal((await app.inject({ method: 'POST', url: '/v1/namespaces/web/import?dryRun=yes', headers: h, payload: { locale: 'en', strings: {} } })).json().error.code, 'VALIDATION_FAILED');
 });
+
+test('import: a new key with a refused value is not created, in either mode, and does not use up the key limit', () => {
+  const t = testService({ MAX_KEYS_PER_NAMESPACE: '4' }, tickingClock());
+  t.service.createNamespace({ name: 'web', defaultLocale: 'en', locales: [] }, 'x');
+  t.service.importLocale('web', 'en', { a: 'A', b: 'B', c: 'C' }, 'x');
+  for (const mode of /** @type {const} */ (['merge', 'replace'])) {
+    const r = t.service.importLocale('web', 'en', { a: 'A', b: 'B', c: 'C', bad: '{n, plural, one {a}}', d: 'D' }, 'x', { mode });
+    assert.deepEqual([r.invalidCount, r.invalid[0].key], [1, 'bad'], mode);
+    assert.deepEqual(t.content.allKeys('web').map((k) => k.key).sort(), ['a', 'b', 'c', 'd'], mode);
+  }
+});
+
+test('one PUT may remove the default value together with every other one', () => {
+  const { service, content } = seeded();
+  service.upsertKey('web', 'a', { values: { en: null, tr: null } }, 'x');
+  assert.deepEqual(content.translationsOfKey('web', 'a'), []);
+  assert.throws(() => service.upsertKey('web', 'b', { values: { en: null } }, 'x'), /remove the tr values before the en value/);
+  service.upsertKey('web', 'a', { values: { tr: 'yeni {x}', en: 'new {x}' } }, 'x');
+  assert.equal(content.translation('web', 'a', 'tr')?.value, 'yeni {x}', 'a new default still comes first');
+});

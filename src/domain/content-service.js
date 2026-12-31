@@ -252,8 +252,10 @@ export class ContentService {
         changed = true;
       }
       const configured = new Set(this.content.locales(ns).map((l) => l.locale));
-      // The default goes first: other locales are checked against its new value.
-      values.sort(([a], [b]) => Number(b === row.default_locale) - Number(a === row.default_locale));
+      // The default goes before the values set with it, which are checked against it, and after the ones
+      // removed with it, which it cannot leave behind.
+      const turn = (/** @type {[string, string|null]} */ [locale, value]) => (locale === row.default_locale ? 1 : value === null ? 0 : 2);
+      values.sort((a, b) => turn(a) - turn(b));
       for (const [locale, value] of values) {
         if (!configured.has(locale)) throw new ContentError('LOCALE_NOT_FOUND', `locale "${locale}" is not configured in "${ns}"`);
         if (value === null) changed = this.#removeValue(row, key, locale, actor, now) || changed;
@@ -544,15 +546,18 @@ export class ContentService {
           if (!KeyPaths.valid(key)) { reject(key.slice(0, 200), 'key must match [a-z0-9][a-z0-9._-]{0,127}'); continue; }
           if (seen.has(key)) { reject(key, 'key appears twice (flat and nested)'); continue; }
           seen.add(key);
-          if (!this.content.key(ns, key)) {
+          const isNew = !this.content.key(ns, key);
+          if (isNew) {
             if (locale !== row.default_locale) { reject(key, `unknown key; import ${row.default_locale} first`); continue; }
             if (count >= this.limits.maxKeysPerNamespace) { reject(key, `namespace key limit ${this.limits.maxKeysPerNamespace} reached`); continue; }
             this.content.insertKey(ns, key, '', now);
             count++;
           }
           const result = this.#setValue(row, key, locale, value, actor, now, 'import');
-          if (typeof result === 'object') reject(key, result.reason);
-          else report[result]++;
+          if (typeof result === 'object') {
+            reject(key, result.reason);
+            if (isNew) { this.content.deleteKey(ns, key); count--; } // no value, no key: an empty one would be published
+          } else report[result]++;
         }
         if (mode === 'replace') {
           for (const i of invalid) seen.add(i.key);

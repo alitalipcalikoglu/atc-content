@@ -241,6 +241,13 @@ test('namespace scopes: a scoped key reaches only its namespaces; listings are f
   assert.deepEqual(json(await app.inject({ url: '/v1/namespaces', headers: bearer(SCOPED) })).items.map((/** @type {any} */ n) => n.name), ['web']);
   assert.equal((await app.inject({ url: '/v1/stats', headers: bearer(SCOPED) })).statusCode, 403);
   assert.equal((await app.inject({ url: '/v1/stats', headers: bearer(RW_KEY) })).statusCode, 200, 'an unscoped key sees everything');
+  assert.equal((await app.inject({ url: '/metrics', headers: bearer(SCOPED) })).statusCode, 403, 'the metrics name every namespace');
+  assert.equal((await app.inject({ url: '/metrics', headers: bearer(RW_KEY) })).statusCode, 200);
+  const long = `k${'.'.repeat(126)}z`;
+  const keyUrl = `/v1/namespaces/web/keys/${long.replaceAll('.', '%2E')}`;
+  assert.equal((await app.inject({ method: 'PUT', url: keyUrl, headers: bearer(RW_KEY), payload: { values: { en: 'x' } } })).statusCode < 300, true, 'a key of the full length is reachable');
+  assert.equal((await app.inject({ url: `/v1/namespaces/web/keys/${long}/history`, headers: bearer(RW_KEY) })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'DELETE', url: keyUrl, headers: bearer(RW_KEY) })).statusCode, 204);
   assert.equal((await app.inject({ method: 'PUT', url: '/v1/namespaces/other/keys/x', headers: bearer(WRITE_KEY), payload: { values: { en: 'x' } } })).statusCode, 403, 'a scoped writer cannot write elsewhere');
   assert.equal((await mkAs(app, WRITE_KEY, 'shop')).statusCode, 201, 'but may create a namespace inside its scope');
   assert.equal((await mkAs(app, WRITE_KEY, 'forbidden')).statusCode, 403);

@@ -64,6 +64,8 @@ export class ContentApi {
       ...(config.tls ? { https: { cert: readFileSync(config.tls.certPath), key: readFileSync(config.tls.keyPath), minVersion: 'TLSv1.2' } } : {}),
       ...requestOptions({ trustedProxies: config.trustedProxies, logger: this.logger, logLevel: config.logLevel }),
       bodyLimit: config.bodyLimit,
+      // A key is up to 128 characters, and a client may percent-encode each of them; the default of 100 answered 414.
+      routerOptions: { maxParamLength: 128 * 3 },
       ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
     });
     registerRequestContext(app, { trustedProxies: config.trustedProxies });
@@ -331,7 +333,8 @@ export class ContentApi {
   /** @param {FastifyInstance} ops */
   #registerMetrics(ops) {
     ops.addHook('onRequest', this.auth.hook);
-    ops.get('/metrics', { logLevel: 'warn', preValidation: ApiKeyAuth.require('read') }, async (_request, reply) => {
+    ops.get('/metrics', { logLevel: 'warn', preValidation: ApiKeyAuth.require('read') }, async (request, reply) => {
+      if (request.apiKey?.scopes) throw new ContentError('FORBIDDEN', 'the metrics name every namespace; they need a key without namespace scopes');
       const st = this.service.stats();
       const label = (/** @type {string} */ v) => v.replace(/[\\"\n]/g, '\\$&');
       reply.type('text/plain; version=0.0.4; charset=utf-8');

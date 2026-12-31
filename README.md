@@ -56,7 +56,7 @@ All `/v1/*` routes and `/metrics` need `Authorization: Bearer <secret>`; bundles
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | GET | `/health`, `/ready`, `/v1/info` | none | Liveness, readiness (DB ping, cached 10 s), identity and capabilities |
-| GET | `/metrics` | read | Prometheus text |
+| GET | `/metrics` | read, without namespace scopes | Prometheus text. It names every namespace, so a scoped key gets `403` |
 | GET | `/v1/namespaces` | read | Namespaces with locales, chains and counts; `limit`, `cursor` |
 | POST | `/v1/namespaces` | write | Create with default locale and optional locales |
 | GET / PATCH / DELETE | `/v1/namespaces/:ns` | read / write / write | One namespace; change description or default locale (the answer lists the values the new default leaves unpublishable in `mismatched`); delete with every release |
